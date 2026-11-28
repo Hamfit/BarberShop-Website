@@ -37,14 +37,14 @@
   }
 
   function defaultChairs() {
-    return [{ id: 'chair_1', name: 'Chair 1' }];
+    return [{ id: 'chair_1', name: 'Station 1' }];
   }
 
   function defaultState() {
     return {
       version: 2,
       settings: {
-        shopName: 'Tiidelab BarberShop',
+        shopName: 'Fade Society',
         barberName: '',
         currency: '\u20a6',
         phone: '',
@@ -73,11 +73,17 @@
       visits: Array.isArray(state.visits) ? state.visits : []
     };
 
+    /* Earlier builds shipped a placeholder shop name and "Chair 1" stations.
+       Carry those forward without touching names the shop chose itself. */
+    if (out.settings.shopName === 'Tiidelab BarberShop') out.settings.shopName = 'Fade Society';
+
     var rawChairs = Array.isArray(state.chairs) && state.chairs.length ? state.chairs : base.chairs;
     out.chairs = rawChairs.map(function (c, i) {
+      var name = String((c && c.name) || ('Station ' + (i + 1))).slice(0, 40);
+      if (/^Chair \d+$/.test(name)) name = name.replace('Chair', 'Station');
       return {
         id: c && c.id ? c.id : 'chair_' + (i + 1),
-        name: String((c && c.name) || ('Chair ' + (i + 1))).slice(0, 40)
+        name: name
       };
     });
     var chairIds = out.chairs.map(function (c) { return c.id; });

@@ -1,13 +1,13 @@
 {
-  "name": "Chairside — barber chair console",
-  "short_name": "Chairside",
+  "name": "Fade Society — shop floor",
+  "short_name": "Fade Society",
   "description": "Run the walk-in queue, keep a cut blueprint for every client, and close the day's books in seconds.",
   "start_url": "./index.html#/queue",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0e1013",
-  "theme_color": "#0e1013",
+  "background_color": "#0b0c0e",
+  "theme_color": "#0b0c0e",
   "categories": ["business", "productivity"],
   "icons": [
     {

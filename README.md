@@ -1,13 +1,13 @@
-# Chairside
+# Fade Society
 
-A chair console for a working barbershop — not a marketing page and not another
+The shop floor for a working barbershop — not a marketing page and not another
 booking form. It runs the shop floor: the walk-in queue across every chair, a
 cut blueprint per client, the day's books, a customer-facing display, and a
 QR check-in at the door.
 
 ## What it does
 
-**1. Run the queue, per chair.** Add a name, pick a service, and the app works
+**1. Run the queue, per station.** Add a name, pick a service, and the app works
 out each person's wait from real service durations and how long the current
 client has been in the chair. With more than one chair, each has its own line
 and its own estimate — "Any chair" drops the walk-in into whichever chair frees
@@ -78,7 +78,7 @@ There is no build command in `package.json`, so Vercel skips the build step.
 ## Look and feel
 
 Photography-led rather than a form on a grey page: a full-bleed shop hero, a
-portrait per chair, and the tools of the trade on the booking page. Fraunces and
+portrait per barber, and the tools of the trade on the booking page. Fraunces and
 Inter are self-hosted in `assets/fonts/` (SIL Open Font License), so there is
 still no network request at runtime.
 

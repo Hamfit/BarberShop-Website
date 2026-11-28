@@ -76,14 +76,14 @@
       : 'The queue is clear. Add a walk-in, or let the door kiosk take them.';
 
     return '<section class="hero">' +
-      '<img class="hero__img" src="assets/hero-shop.jpg" alt="A barber shaping a fade under warm shop light" fetchpriority="high">' +
+              '<img class="hero__img" src="assets/hero-shop.jpg" alt="" fetchpriority="high">' +
       '<div class="hero__scrim"></div>' +
       '<div class="hero__actions">' +
         '<a class="hero__chip" href="#/display">Customer display</a>' +
         '<a class="hero__chip" href="#/checkin">Door kiosk</a>' +
       '</div>' +
       '<div class="hero__body">' +
-        '<p class="hero__kicker"><i class="pulse"></i>' + esc(chairList.length + ' ' + L.plural(chairList.length, 'chair') + ' \u00b7 open now') + '</p>' +
+        '<p class="hero__kicker"><i class="pulse"></i>' + esc(chairList.length + ' ' + L.plural(chairList.length, 'station') + ' \u00b7 open now') + '</p>' +
         '<h1 class="hero__title">' + esc(who) + '</h1>' +
         '<p class="hero__sub">' + esc(line) + '</p>' +
         '<div class="hero__stats">' +
@@ -258,7 +258,7 @@
           '<div><p class="label">Finish cut \u00b7 ' + esc(L.chairName(state, entry.chairId)) + '</p><h2>' + esc(label) + '</h2></div>' +
           '<button type="button" class="icon" data-action="sheet-close" aria-label="Close">&times;</button>' +
         '</div>' +
-        '<p class="muted">' + esc(serviceName(entry.serviceId)) + ' \u00b7 in the chair ' +
+        '<p class="muted">' + esc(serviceName(entry.serviceId)) + ' \u00b7 on the floor ' +
           L.minutesLabel((Date.now() - new Date(entry.startedAt || Date.now())) / 60000) + '</p>' +
         '<div class="field"><label for="s-price">Price</label>' +
           '<input id="s-price" name="price" type="number" min="0" step="50" value="' + price + '" required></div>' +
@@ -380,7 +380,7 @@
         '<img class="chair-card__face" src="' + chairPhoto(index) + '" alt="" loading="lazy" width="42" height="42">' +
         '<div class="chair-card__id">' +
           '<span class="chair-card__name">' + esc(chair.name) + '</span>' +
-          '<span class="chair-card__meta">' + (current ? 'in the chair' : 'open') +
+          '<span class="chair-card__meta">' + (current ? 'cutting' : 'open') +
             (line.length ? ' \u00b7 ' + line.length + ' waiting \u00b7 ' + L.minutesLabel(drain) + ' to clear' : ' \u00b7 nobody waiting') +
           '</span>' +
         '</div>' +
@@ -416,7 +416,7 @@
                 '" stroke-dashoffset="' + (circumference * (1 - pct / 100)).toFixed(2) + '"/>' +
             '</svg>' +
             '<span class="ring__label"><b data-ring-mins>' + Math.round(elapsed) + 'm</b>' +
-              '<small data-ring-cap>' + (over ? 'over' : 'in chair') + '</small></span>' +
+              '<small data-ring-cap>' + (over ? 'over' : 'cutting') + '</small></span>' +
           '</div>' +
         '</div>' +
         (client && client.profile
@@ -426,7 +426,7 @@
     } else {
       body =
         '<div class="empty">' +
-          '<p class="empty__title">Chair is open</p>' +
+          '<p class="empty__title">Station is open</p>' +
           '<p class="muted">' + (line.length ? 'Call ' + esc(L.entryLabel(state, line[0])) + ' in when you are ready.' : 'Nobody waiting \u2014 add a walk-in above.') + '</p>' +
           (line.length
             ? '<button class="btn btn--primary" data-action="queue-start" data-id="' + esc(line[0].id) + '">Start ' + esc(L.entryLabel(state, line[0])) + '</button>'
@@ -453,8 +453,8 @@
     var chairList = L.chairs(state);
     var totalWaiting = L.waiting(state).length;
     var chairOptions = chairList.length > 1
-      ? '<label class="quickadd__field"><span>Chair</span>' +
-        '<select name="chairId"><option value="">Any chair</option>' +
+      ? '<label class="quickadd__field"><span>Station</span>' +
+        '<select name="chairId"><option value="">Any station</option>' +
         chairList.map(function (c) {
           return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
         }).join('') + '</select></label>'
@@ -482,7 +482,7 @@
         '</form>' +
 
         '<div class="panel__head panel__head--bare">' +
-          '<span class="label">' + chairList.length + ' ' + L.plural(chairList.length, 'chair') + '</span>' +
+          '<span class="label">' + chairList.length + ' ' + L.plural(chairList.length, 'station') + '</span>' +
           '<span class="muted">' + totalWaiting + ' waiting \u00b7 clears in ' + L.minutesLabel(L.shopDrain(state, now)) + '</span>' +
         '</div>' +
 
@@ -620,7 +620,7 @@
       { label: 'Cuts', value: countSpan(data.cuts, 'int') },
       { label: 'Average ticket', value: countSpan(data.avgTicket, 'money') },
       { label: 'Tips', value: countSpan(data.tips, 'money') },
-      { label: 'Chair use', value: countSpan(data.utilisation * 100, 'pct') }
+      { label: 'Station use', value: countSpan(data.utilisation * 100, 'pct') }
     ];
 
     var methods = ['cash', 'card', 'transfer'].map(function (m) { return { key: m, value: data[m] || 0 }; });
@@ -684,7 +684,7 @@
         '</section>' +
 
         '<section class="panel">' +
-          '<div class="panel__head"><span class="label">By chair</span>' +
+          '<div class="panel__head"><span class="label">By station</span>' +
             '<span class="muted">' + Math.round(data.utilisation * 100) + '% of open hours on the floor</span></div>' +
           '<div class="chart">' + chairBars + '</div>' +
         '</section>' +
@@ -782,24 +782,24 @@
           '<form class="form-grid" data-form="settings-save">' +
             '<div class="field"><label for="st-shop">Shop name</label>' +
               '<input id="st-shop" name="shopName" value="' + esc(s.shopName) + '" maxlength="60"></div>' +
-            '<div class="field"><label for="st-barber">Barber on the chair</label>' +
+            '<div class="field"><label for="st-barber">Barber on the floor</label>' +
               '<input id="st-barber" name="barberName" value="' + esc(s.barberName || '') + '" maxlength="40" placeholder="Your name"></div>' +
             '<div class="field"><label for="st-currency">Currency symbol</label>' +
               '<input id="st-currency" name="currency" value="' + esc(s.currency) + '" maxlength="4"></div>' +
             '<div class="field"><label for="st-phone">WhatsApp number</label>' +
               '<input id="st-phone" name="phone" value="' + esc(s.phone || '') + '" inputmode="tel" placeholder="2348031234567" maxlength="20"></div>' +
-            '<div class="field"><label for="st-hours">Open hours (for chair use)</label>' +
+            '<div class="field"><label for="st-hours">Open hours (for station use)</label>' +
               '<input id="st-hours" name="openHours" type="number" min="1" max="24" value="' + (s.openHours || 8) + '"></div>' +
             '<button class="btn btn--primary">Save shop settings</button>' +
           '</form>' +
         '</section>' +
 
         '<section class="panel">' +
-          '<div class="panel__head"><span class="label">Chairs</span><span class="muted">one line each</span></div>' +
+          '<div class="panel__head"><span class="label">Stations</span><span class="muted">one line each</span></div>' +
           '<ul class="service-list">' + chairRows + '</ul>' +
           '<form class="service-add service-add--pair" data-form="chair-add">' +
-            '<input name="name" placeholder="Chair or barber name" maxlength="40" required>' +
-            '<button class="btn">Add chair</button>' +
+            '<input name="name" placeholder="Station or barber name" maxlength="40" required>' +
+            '<button class="btn">Add station</button>' +
           '</form>' +
         '</section>' +
 
@@ -910,7 +910,7 @@
             }).join('') +
           '</div>' +
           (chairList.length > 1
-            ? '<select name="chairId"><option value="">Whichever chair is free first</option>' +
+            ? '<select name="chairId"><option value="">Whichever station is free first</option>' +
               chairList.map(function (c) {
                 return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
               }).join('') + '</select>'
@@ -931,7 +931,7 @@
 
     return '<div class="booking">' +
       '<section class="booking__hero">' +
-        '<img src="assets/tools.jpg" alt="Clippers, a straight razor and a shaving brush on a walnut counter">' +
+        '<img src="assets/tools.jpg" alt="">' +
         '<div class="booking__head">' +
           '<p class="kiosk__shop">' + esc(s.shopName) + '</p>' +
           '<p class="kiosk__sub">Request a cut</p>' +
@@ -980,6 +980,7 @@
     document.body.classList.toggle('bare-mode', isBare);
     $('#topbar').hidden = isBare;
     $('#shop-name').textContent = state.settings.shopName;
+    document.title = state.settings.shopName;
 
     if (route.name === 'queue') view.innerHTML = viewQueue();
     else if (route.name === 'clients' && route.id) view.innerHTML = viewClient(route.id);
@@ -1077,7 +1078,7 @@
       var mins = ring.querySelector('[data-ring-mins]');
       var cap = ring.querySelector('[data-ring-cap]');
       if (mins) mins.textContent = Math.round(elapsed) + 'm';
-      if (cap) cap.textContent = over ? 'over' : 'in chair';
+      if (cap) cap.textContent = over ? 'over' : 'cutting';
     });
 
     var today = L.dayKey(now);
@@ -1118,6 +1119,13 @@
       ? 'Queue reordered.'
       : L.entryLabel(state, entry) + ' moved to ' + L.chairName(state, entry.chairId) + '.');
   }
+
+  /* Decorative photography: if a file is missing or blocked, hide the frame
+     rather than letting the browser print alt text over the design. */
+  document.addEventListener('error', function (event) {
+    var el = event.target;
+    if (el && el.tagName === 'IMG') el.classList.add('is-missing');
+  }, true);
 
   document.addEventListener('dragstart', function (event) {
     var item = event.target.closest('[data-queue-id]');
@@ -1223,17 +1231,17 @@
           return q.chairId === id && (q.status === 'waiting' || q.status === 'chair');
         });
         if (active.length) {
-          toast('Finish or move that chair\u2019s clients first.');
+          toast('Finish or move that station\u2019s clients first.');
           break;
         }
         if (L.chairs(state).length === 1) {
-          toast('The shop needs at least one chair.');
+          toast('The shop needs at least one station.');
           break;
         }
         state.chairs = state.chairs.filter(function (c) { return c.id !== id; });
         save();
         render();
-        toast('Chair removed.');
+        toast('Station removed.');
         break;
       }
       case 'copy-link':
@@ -1450,7 +1458,7 @@
       state.chairs.push({ id: L.uid('chair'), name: chairLabel });
       save();
       render();
-      toast('Chair added.');
+      toast('Station added.');
       return;
     }
 
@@ -1534,7 +1542,7 @@
       chair.name = name;
       save();
       render();
-      toast('Chair renamed.');
+      toast('Station renamed.');
     }
   });
 
@@ -1570,7 +1578,7 @@
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'chairside-' + L.dayKey(Date.now()) + '.json';
+    a.download = 'fade-society-' + L.dayKey(Date.now()) + '.json';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

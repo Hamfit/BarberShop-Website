@@ -2,7 +2,7 @@
  * The shop's wifi drops; the queue must not. Cache the app shell and serve it
  * from disk, refreshing in the background when the network is there.
  */
-var CACHE = 'chairside-v3';
+var CACHE = 'fadesociety-v4';
 var SHELL = [
   './',
   './index.html',
