@@ -1,0 +1,91 @@
+# Chairside
+
+A chair console for a working barbershop — not a marketing page and not another
+booking form. It runs the shop floor: the walk-in queue across every chair, a
+cut blueprint per client, the day's books, a customer-facing display, and a
+QR check-in at the door.
+
+## What it does
+
+**1. Run the queue, per chair.** Add a name, pick a service, and the app works
+out each person's wait from real service durations and how long the current
+client has been in the chair. With more than one chair, each has its own line
+and its own estimate — "Any chair" drops the walk-in into whichever chair frees
+up first. Call the next client, reorder within a chair, mark a no-show, complete
+the cut.
+
+**2. Keep a cut blueprint per client.** Guard numbers for top, sides and nape,
+fade height, beard, lineup and part are recorded once and drawn as a spec
+diagram, shaded by how short the guard is. It shows on the in-chair card, so the
+barber reads the spec instead of asking "same as last time?"
+
+**3. Close the day in seconds.** Completed cuts land in the ledger with price,
+tip, payment method and chair, plus average ticket, average wait and chair
+utilisation. With two chairs, takings split by chair, which is how two barbers
+settle up. One tap copies a summary for WhatsApp.
+
+**4. Customer display.** `#/display` on the tablet by the mirror shows who is in
+each chair and who is up next, at door-readable size, updating live.
+
+**5. QR check-in and booking.**
+- `#/checkin` — a self-service kiosk for a tablet at the door. A walk-in types a
+  name, taps a service, and lands in that chair's queue. The ticket shows their
+  position and wait.
+- `#/book` — the page a client scans on their own phone: the service menu, then
+  a WhatsApp request to the shop's number.
+- Both QR codes are generated in **Shop → Share & QR**, offline, from a vendored
+  MIT encoder. No QR service, no network.
+
+### Why booking hands off to WhatsApp
+
+This app stores everything on the device it runs on. A stranger's phone cannot
+write into the shop's queue without a server, so the honest split is: the
+tablet at the door checks people in directly, and remote clients send a request
+the shop confirms. Adding real cross-device sync means adding a backend — see
+"Limits".
+
+## Running it
+
+No build step, no install, no accounts.
+
+```bash
+npx serve .        # or: python3 -m http.server 8000
+```
+
+Then open the printed URL. Opening `index.html` straight off disk works for
+everything except the service worker and QR codes (both need http/https).
+
+To install on a phone or shop tablet, open it in the browser and use "Add to
+Home Screen". Once loaded it runs with the wifi off.
+
+The original 2024 marketing page is preserved untouched in `legacy/`.
+
+## Data
+
+All data lives in this browser's `localStorage` on this device — nothing is sent
+anywhere. Clearing browser data deletes the shop's records, so:
+
+- **Shop → Export backup** writes a JSON file. Import it on a new phone.
+- **Shop → Load demo day** fills two chairs, clients and a morning of cuts so the
+  tool can be understood in ten seconds. It replaces current data.
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `logic.js` | Pure domain maths: per-chair waits, ledger, cadence, blueprint SVG |
+| `store.js` | The only module that touches persistence; repairs bad data on load |
+| `app.js` | Shell: hash routing, views, event delegation |
+| `styles.css` | Design system |
+| `vendor/qrcode.js` | MIT QR encoder (Kazuhiko Arase), unmodified |
+| `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline shell and install |
+| `legacy/` | The original 2024 page and its styles |
+
+`logic.js` takes `(state, now)` and returns values with no DOM or storage
+access, so the arithmetic money depends on can be tested on its own.
+
+## Limits
+
+Single device, no sync, no SMS reminders, no card processing — deliberately.
+Those need a server and accounts. Two chairs on one tablet are supported; two
+barbers on two phones are not, because they would each hold a separate queue.

@@ -1,0 +1,1322 @@
+/* Chairside — app shell, routing and views.
+ * Vanilla ES2017. No framework, no build step, no network calls.
+ */
+(function () {
+  'use strict';
+
+  var L = window.ChairsideLogic;
+  var S = window.ChairsideStore;
+
+  var state = S.load();
+  var route = { name: 'queue', id: null };
+  var sheet = null;
+  var toastTimer = null;
+  var checkinTicket = null;
+  var checkinTimer = null;
+
+  /* ---------------- utilities ---------------- */
+
+  function $(sel, ctx) { return (ctx || document).querySelector(sel); }
+  function $$(sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function money(n) { return L.money(n, state.settings.currency); }
+
+  function save() { S.save(state); }
+
+  function toast(message) {
+    var el = $('#toast');
+    el.textContent = message;
+    el.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('is-visible'); }, 2600);
+  }
+
+  function serviceName(id) {
+    var svc = L.serviceById(state, id);
+    return svc ? svc.name : 'Service';
+  }
+
+  function go(hash) {
+    if (location.hash === hash) render();
+    else location.hash = hash;
+  }
+
+  function parseHash() {
+    var raw = (location.hash || '#/queue').replace(/^#\/?/, '');
+    var bits = raw.split('/').filter(Boolean);
+    if (!bits.length) return { name: 'queue', id: null };
+    return { name: bits[0], id: bits[1] || null };
+  }
+
+  /** Absolute URL of the app, without the hash, for QR codes and sharing. */
+  function appUrl() {
+    if (location.protocol === 'file:') return '';
+    return location.origin + location.pathname.replace(/index\.html$/, '');
+  }
+
+  /* ---------------- mutations ---------------- */
+
+  function nextOrder() {
+    var max = -1;
+    state.queue.forEach(function (q) { if (q.order > max) max = q.order; });
+    return max + 1;
+  }
+
+  function enqueue(entry) {
+    state.queue.push(Object.assign({
+      id: L.uid('q'),
+      name: '',
+      clientId: null,
+      serviceId: state.services[0] ? state.services[0].id : null,
+      chairId: L.bestChair(state),
+      status: 'waiting',
+      order: nextOrder(),
+      addedAt: new Date().toISOString(),
+      startedAt: null
+    }, entry));
+    save();
+  }
+
+  function entryById(id) {
+    var found = null;
+    state.queue.forEach(function (q) { if (q.id === id) found = q; });
+    return found;
+  }
+
+  function startEntry(id) {
+    var entry = entryById(id);
+    if (!entry) return;
+    var occupant = L.chairFor(state, entry.chairId);
+    if (occupant && occupant.id !== id) {
+      toast(L.chairName(state, entry.chairId) + ' is still busy.');
+      return;
+    }
+    entry.status = 'chair';
+    entry.startedAt = new Date().toISOString();
+    save();
+    render();
+  }
+
+  function completeEntry(id, payload) {
+    var entry = entryById(id);
+    if (!entry) return;
+
+    var startedAt = entry.startedAt || new Date().toISOString();
+    var doneAt = new Date().toISOString();
+    var minutes = Math.max(1, Math.round((new Date(doneAt) - new Date(startedAt)) / 60000));
+    var client = entry.clientId ? L.clientById(state, entry.clientId) : null;
+    var label = L.entryLabel(state, entry);
+
+    state.visits.push({
+      id: L.uid('v'),
+      clientId: entry.clientId,
+      name: label,
+      serviceId: entry.serviceId,
+      serviceName: serviceName(entry.serviceId),
+      chairId: entry.chairId,
+      price: payload.price,
+      tip: payload.tip,
+      payment: payload.payment,
+      minutes: minutes,
+      waitMinutes: Math.max(0, Math.round((new Date(startedAt) - new Date(entry.addedAt)) / 60000)),
+      startedAt: startedAt,
+      doneAt: doneAt,
+      profile: client && client.profile ? client.profile : null
+    });
+
+    state.queue = state.queue.filter(function (q) { return q.id !== id; });
+    save();
+    closeSheet();
+    render();
+    toast(label + ' done \u2014 ' + money(payload.price + payload.tip));
+  }
+
+  function dropEntry(id, status) {
+    state.queue = state.queue.filter(function (q) { return q.id !== id; });
+    save();
+    render();
+    if (status === 'noshow') toast('Marked as no-show.');
+  }
+
+  function moveEntry(id, direction) {
+    var entry = entryById(id);
+    if (!entry) return;
+    var list = L.waitingIn(state, entry.chairId);
+    var index = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) index = i;
+    var swap = index + direction;
+    if (index < 0 || swap < 0 || swap >= list.length) return;
+    var a = list[index].order;
+    list[index].order = list[swap].order;
+    list[swap].order = a;
+    save();
+    render();
+  }
+
+  /* ---------------- sheets ---------------- */
+
+  function openSheet(html) {
+    sheet = html;
+    $('#sheet').innerHTML = html;
+    $('#sheet').classList.add('is-open');
+    document.body.classList.add('has-sheet');
+    var focusable = $('#sheet input, #sheet select, #sheet textarea');
+    if (focusable) focusable.focus();
+  }
+
+  function closeSheet() {
+    sheet = null;
+    $('#sheet').innerHTML = '';
+    $('#sheet').classList.remove('is-open');
+    document.body.classList.remove('has-sheet');
+  }
+
+  function settleSheet(id) {
+    var entry = entryById(id);
+    if (!entry) return;
+    var price = L.entryPrice(state, entry);
+    var label = L.entryLabel(state, entry);
+
+    openSheet(
+      '<form class="sheet__card" data-form="settle" data-id="' + esc(id) + '">' +
+        '<div class="sheet__head">' +
+          '<div><p class="label">Finish cut \u00b7 ' + esc(L.chairName(state, entry.chairId)) + '</p><h2>' + esc(label) + '</h2></div>' +
+          '<button type="button" class="icon" data-action="sheet-close" aria-label="Close">&times;</button>' +
+        '</div>' +
+        '<p class="muted">' + esc(serviceName(entry.serviceId)) + ' \u00b7 in the chair ' +
+          L.minutesLabel((Date.now() - new Date(entry.startedAt || Date.now())) / 60000) + '</p>' +
+        '<div class="field"><label for="s-price">Price</label>' +
+          '<input id="s-price" name="price" type="number" min="0" step="50" value="' + price + '" required></div>' +
+        '<div class="field"><label>Tip</label>' +
+          '<div class="chips">' +
+            '<button type="button" class="chip" data-tip="0">No tip</button>' +
+            '<button type="button" class="chip" data-tip="10">10%</button>' +
+            '<button type="button" class="chip" data-tip="15">15%</button>' +
+            '<button type="button" class="chip" data-tip="20">20%</button>' +
+          '</div>' +
+          '<input id="s-tip" name="tip" type="number" min="0" step="50" value="0"></div>' +
+        '<div class="field"><label>Paid with</label>' +
+          '<select name="payment">' +
+            '<option value="cash">Cash</option>' +
+            '<option value="card">Card</option>' +
+            '<option value="transfer">Transfer</option>' +
+          '</select></div>' +
+        '<button class="btn btn--primary btn--wide">Complete cut</button>' +
+      '</form>'
+    );
+  }
+
+  function clientSheet(client) {
+    var c = client || { name: '', phone: '', notes: '', cadenceDays: 21 };
+    var isNew = !client;
+    openSheet(
+      '<form class="sheet__card" data-form="client-save" data-id="' + esc(client ? client.id : '') + '">' +
+        '<div class="sheet__head">' +
+          '<h2>' + (isNew ? 'New client' : 'Edit client') + '</h2>' +
+          '<button type="button" class="icon" data-action="sheet-close" aria-label="Close">&times;</button>' +
+        '</div>' +
+        '<div class="field"><label for="c-name">Name</label>' +
+          '<input id="c-name" name="name" value="' + esc(c.name) + '" required maxlength="60"></div>' +
+        '<div class="field"><label for="c-phone">Phone</label>' +
+          '<input id="c-phone" name="phone" value="' + esc(c.phone || '') + '" inputmode="tel" maxlength="30"></div>' +
+        '<div class="field"><label for="c-cadence">Cut every (days)</label>' +
+          '<input id="c-cadence" name="cadenceDays" type="number" min="7" max="120" value="' + (c.cadenceDays || 21) + '"></div>' +
+        '<div class="field"><label for="c-notes">Notes</label>' +
+          '<textarea id="c-notes" name="notes" rows="3" maxlength="400">' + esc(c.notes || '') + '</textarea></div>' +
+        '<button class="btn btn--primary btn--wide">' + (isNew ? 'Add client' : 'Save client') + '</button>' +
+      '</form>'
+    );
+  }
+
+  function profileSheet(clientId) {
+    var client = L.clientById(state, clientId);
+    if (!client) return;
+    var p = L.normaliseProfile(client.profile);
+
+    function guardSelect(name, value) {
+      return '<select name="' + name + '">' + L.GUARDS.map(function (g) {
+        return '<option value="' + g + '"' + (g === value ? ' selected' : '') + '>#' + L.guardLabel(g) + '</option>';
+      }).join('') + '</select>';
+    }
+
+    openSheet(
+      '<form class="sheet__card sheet__card--wide" data-form="profile-save" data-id="' + esc(clientId) + '">' +
+        '<div class="sheet__head">' +
+          '<div><p class="label">Cut blueprint</p><h2>' + esc(client.name) + '</h2></div>' +
+          '<button type="button" class="icon" data-action="sheet-close" aria-label="Close">&times;</button>' +
+        '</div>' +
+        '<div class="blueprint-wrap" id="bp-preview">' + L.cutBlueprint(p, { id: 'bp-live' }) + '</div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label>Sides</label>' + guardSelect('sides', p.sides) + '</div>' +
+          '<div class="field"><label>Top</label>' + guardSelect('top', p.top) + '</div>' +
+          '<div class="field"><label>Nape</label>' + guardSelect('nape', p.nape) + '</div>' +
+          '<div class="field"><label>Fade</label><select name="fade">' +
+            ['none', 'low', 'mid', 'high', 'skin'].map(function (f) {
+              return '<option value="' + f + '"' + (p.fade === f ? ' selected' : '') + '>' + f + '</option>';
+            }).join('') + '</select></div>' +
+          '<div class="field"><label>Beard</label><select name="beard">' +
+            ['none', 'trim', 'shape', 'full'].map(function (b) {
+              return '<option value="' + b + '"' + (p.beard === b ? ' selected' : '') + '>' + b + '</option>';
+            }).join('') + '</select></div>' +
+          '<div class="field"><label>Part</label><select name="part">' +
+            ['none', 'left', 'middle', 'right'].map(function (v) {
+              return '<option value="' + v + '"' + (p.part === v ? ' selected' : '') + '>' + v + '</option>';
+            }).join('') + '</select></div>' +
+        '</div>' +
+        '<label class="check"><input type="checkbox" name="lineup"' + (p.lineup ? ' checked' : '') + '> Line up the edge</label>' +
+        '<div class="field"><label for="p-notes">Barber notes</label>' +
+          '<textarea id="p-notes" name="notes" rows="2" maxlength="300">' + esc(p.notes) + '</textarea></div>' +
+        '<button class="btn btn--primary btn--wide">Save blueprint</button>' +
+      '</form>'
+    );
+  }
+
+  /* ---------------- views: queue ---------------- */
+
+  function queueItem(entry, index, total, now) {
+    var wait = L.estimateWait(state, entry.id, now);
+    var client = entry.clientId ? L.clientById(state, entry.clientId) : null;
+    var quick = client && client.profile ? L.summaryLine(client.profile) : '';
+    return '<li class="queue__item">' +
+      '<span class="queue__pos">' + String(index + 1).padStart(2, '0') + '</span>' +
+      '<div class="queue__who">' +
+        '<strong>' + esc(L.entryLabel(state, entry)) + '</strong>' +
+        '<span>' + esc(serviceName(entry.serviceId)) + ' \u00b7 ' + L.minutesLabel(wait) + ' wait' +
+          (quick ? ' \u00b7 <em>' + esc(quick) + '</em>' : '') + '</span>' +
+      '</div>' +
+      '<div class="queue__actions">' +
+        '<button class="icon" data-action="queue-up" data-id="' + esc(entry.id) + '" aria-label="Move up"' + (index === 0 ? ' disabled' : '') + '>&uarr;</button>' +
+        '<button class="icon" data-action="queue-down" data-id="' + esc(entry.id) + '" aria-label="Move down"' + (index === total - 1 ? ' disabled' : '') + '>&darr;</button>' +
+        '<button class="btn btn--small" data-action="queue-start" data-id="' + esc(entry.id) + '">Start</button>' +
+      '</div>' +
+    '</li>';
+  }
+
+  function chairPanel(chair, now) {
+    var current = L.chairFor(state, chair.id);
+    var line = L.waitingIn(state, chair.id);
+    var drain = L.chairDrain(state, chair.id, now);
+
+    var body;
+    if (current) {
+      var elapsed = Math.max(0, (now - new Date(current.startedAt || current.addedAt).getTime()) / 60000);
+      var duration = L.entryDuration(state, current);
+      var pct = Math.min(100, (elapsed / duration) * 100);
+      var over = elapsed > duration;
+      var client = current.clientId ? L.clientById(state, current.clientId) : null;
+      body =
+        '<div class="now__name">' + esc(L.entryLabel(state, current)) + '</div>' +
+        '<div class="now__meta">' + esc(serviceName(current.serviceId)) + ' \u00b7 ' +
+          money(L.entryPrice(state, current)) + ' \u00b7 ' + L.minutesLabel(elapsed) + ' in' +
+          (over ? ' \u00b7 running long' : '') + '</div>' +
+        '<div class="progress' + (over ? ' progress--over' : '') + '">' +
+          '<span data-progress="' + esc(chair.id) + '" style="width:' + pct.toFixed(1) + '%"></span></div>' +
+        (client && client.profile
+          ? '<div class="now__blueprint">' + L.cutBlueprint(client.profile, { id: 'bp-' + chair.id }) +
+            '<p class="blueprint-caption">' + esc(L.summaryLine(client.profile)) + '</p></div>'
+          : '') +
+        '<div class="row">' +
+          '<button class="btn btn--primary" data-action="queue-done" data-id="' + esc(current.id) + '">Complete cut</button>' +
+          '<button class="btn" data-action="queue-noshow" data-id="' + esc(current.id) + '">No-show</button>' +
+          '<button class="btn btn--ghost" data-action="queue-remove" data-id="' + esc(current.id) + '">Remove</button>' +
+        '</div>';
+    } else {
+      body =
+        '<div class="empty">' +
+          '<p class="empty__title">Chair is open</p>' +
+          '<p class="muted">' + (line.length ? 'Call the next client in when you are ready.' : 'Nobody waiting.') + '</p>' +
+          (line.length
+            ? '<button class="btn btn--primary" data-action="queue-start" data-id="' + esc(line[0].id) + '">Start ' + esc(L.entryLabel(state, line[0])) + '</button>'
+            : '') +
+        '</div>';
+    }
+
+    var listHtml = line.length
+      ? '<ol class="queue">' + line.map(function (entry, index) {
+          return queueItem(entry, index, line.length, now);
+        }).join('') + '</ol>'
+      : '<p class="muted pad">Nobody waiting.</p>';
+
+    return '<section class="panel chair-panel' + (current ? ' chair-panel--busy' : '') + '">' +
+      '<div class="panel__head">' +
+        '<span class="label">' + esc(chair.name) + '</span>' +
+        '<span class="muted">' + (current ? 'busy' : 'open') + (line.length ? ' \u00b7 ' + line.length + ' waiting \u00b7 clears in ' + L.minutesLabel(drain) : '') + '</span>' +
+      '</div>' +
+      body +
+      (line.length ? '<div class="divider"></div>' + listHtml : '') +
+    '</section>';
+  }
+
+  function viewQueue() {
+    var now = Date.now();
+    var chairList = L.chairs(state);
+    var totalWaiting = L.waiting(state).length;
+    var chairOptions = chairList.length > 1
+      ? '<select name="chairId"><option value="">Any chair</option>' +
+        chairList.map(function (c) {
+          return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
+        }).join('') + '</select>'
+      : '';
+
+    return '' +
+      '<div class="stack">' +
+        '<form class="quickadd" data-form="queue-add">' +
+          '<div class="quickadd__row' + (chairOptions ? ' quickadd__row--3' : '') + '">' +
+            '<input name="name" placeholder="Walk-in name" list="client-list" autocomplete="off" maxlength="60" required>' +
+            '<select name="serviceId">' +
+              state.services.map(function (s) {
+                return '<option value="' + esc(s.id) + '">' + esc(s.name) + ' \u00b7 ' + s.minutes + 'm</option>';
+              }).join('') +
+            '</select>' +
+            chairOptions +
+            '<button class="btn btn--primary">Add to queue</button>' +
+          '</div>' +
+          '<datalist id="client-list">' + state.clients.map(function (c) {
+            return '<option value="' + esc(c.name) + '"></option>';
+          }).join('') + '</datalist>' +
+        '</form>' +
+
+        '<div class="panel__head panel__head--bare">' +
+          '<span class="label">' + chairList.length + ' ' + L.plural(chairList.length, 'chair') + '</span>' +
+          '<span class="muted">' + totalWaiting + ' waiting \u00b7 clears in ' + L.minutesLabel(L.shopDrain(state, now)) + '</span>' +
+        '</div>' +
+
+        '<div class="chairs">' + chairList.map(function (chair) {
+          return chairPanel(chair, now);
+        }).join('') + '</div>' +
+      '</div>';
+  }
+
+  /* ---------------- views: clients ---------------- */
+
+  function viewClients() {
+    var query = (viewClients.query || '').toLowerCase();
+    var due = L.dueClients(state);
+
+    var clients = state.clients.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    if (query) {
+      clients = clients.filter(function (c) {
+        return (c.name + ' ' + (c.phone || '')).toLowerCase().indexOf(query) > -1;
+      });
+    }
+
+    var rows = clients.length
+      ? clients.map(function (c) {
+          var stats = L.clientStats(state, c.id);
+          var flag = stats.isDue
+            ? '<span class="badge badge--due">due ' + Math.max(0, stats.daysSince - stats.cadence) + 'd</span>'
+            : stats.lastVisit
+              ? '<span class="badge">' + stats.daysSince + 'd ago</span>'
+              : '<span class="badge">new</span>';
+          return '<li class="client-row">' +
+            '<a class="client-row__main" href="#/clients/' + esc(c.id) + '">' +
+              '<strong>' + esc(c.name) + '</strong>' +
+              '<span>' + esc(c.profile ? L.summaryLine(c.profile) : 'No blueprint yet') + '</span>' +
+            '</a>' +
+            '<div class="client-row__side">' + flag +
+              '<span class="muted">' + money(stats.spend) + '</span>' +
+            '</div>' +
+          '</li>';
+        }).join('')
+      : '<p class="muted pad">No clients yet. Add one, or tap a walk-in from the queue.</p>';
+
+    return '' +
+      '<div class="stack">' +
+        '<div class="toolbar">' +
+          '<input class="search" type="search" placeholder="Search clients" value="' + esc(viewClients.query || '') + '" data-input="client-search">' +
+          '<button class="btn btn--primary" data-action="client-new">New client</button>' +
+        '</div>' +
+        (due.length
+          ? '<section class="panel panel--accent">' +
+              '<div class="panel__head"><span class="label">Due for a cut</span><span class="muted">' + due.length + ' ' + L.plural(due.length, 'client') + '</span></div>' +
+              '<div class="chips">' + due.slice(0, 8).map(function (d) {
+                return '<a class="chip chip--link" href="#/clients/' + esc(d.client.id) + '">' + esc(d.client.name) + ' \u00b7 ' + d.stats.daysSince + 'd</a>';
+              }).join('') + '</div>' +
+            '</section>'
+          : '') +
+        '<section class="panel"><ul class="client-list">' + rows + '</ul></section>' +
+      '</div>';
+  }
+
+  function viewClient(id) {
+    var client = L.clientById(state, id);
+    if (!client) return '<p class="muted pad">That client no longer exists.</p>';
+    var stats = L.clientStats(state, id);
+    var inQueue = state.queue.some(function (q) { return q.clientId === id && (q.status === 'waiting' || q.status === 'chair'); });
+
+    var history = stats.visits.length
+      ? stats.visits.slice(0, 12).map(function (v) {
+          return '<li class="visit">' +
+            '<div><strong>' + esc(v.serviceName || serviceName(v.serviceId)) + '</strong>' +
+            '<span>' + new Date(v.doneAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) +
+            ' \u00b7 ' + v.minutes + ' min' + (v.waitMinutes != null ? ' \u00b7 waited ' + v.waitMinutes + 'm' : '') + '</span></div>' +
+            '<div class="visit__amount">' + money(v.price + v.tip) + '</div>' +
+          '</li>';
+        }).join('')
+      : '<p class="muted pad">First visit still to come.</p>';
+
+    return '' +
+      '<div class="stack">' +
+        '<a class="back" href="#/clients">&larr; All clients</a>' +
+        '<section class="panel">' +
+          '<div class="panel__head">' +
+            '<div><h2 class="client-name">' + esc(client.name) + '</h2>' +
+            '<p class="muted">' + (client.phone ? esc(client.phone) + ' \u00b7 ' : '') + 'every ' + stats.cadence + ' days</p></div>' +
+            '<div class="row row--tight">' +
+              '<button class="btn btn--small" data-action="client-edit" data-id="' + esc(client.id) + '">Edit</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="stat-row">' +
+            '<div class="stat"><span class="stat__value">' + stats.count + '</span><span class="stat__label">visits</span></div>' +
+            '<div class="stat"><span class="stat__value">' + money(stats.spend) + '</span><span class="stat__label">lifetime</span></div>' +
+            '<div class="stat"><span class="stat__value">' + (stats.lastVisit ? stats.daysSince + 'd' : '\u2014') + '</span><span class="stat__label">since last</span></div>' +
+            '<div class="stat"><span class="stat__value">' + (stats.isDue ? 'now' : (stats.dueIn != null ? stats.dueIn + 'd' : '\u2014')) + '</span><span class="stat__label">due in</span></div>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="panel">' +
+          '<div class="panel__head">' +
+            '<span class="label">Cut blueprint</span>' +
+            '<button class="btn btn--small" data-action="client-profile" data-id="' + esc(client.id) + '">' +
+              (client.profile ? 'Edit' : 'Create') + '</button>' +
+          '</div>' +
+          (client.profile
+            ? '<div class="blueprint-wrap">' + L.cutBlueprint(client.profile, { id: 'bp-client' }) + '</div>' +
+              '<p class="blueprint-caption">' + esc(L.summaryLine(client.profile)) + '</p>' +
+              (client.profile.notes ? '<p class="muted pad">' + esc(client.profile.notes) + '</p>' : '')
+            : '<p class="muted pad">No blueprint saved. Record the guards once and every future cut is a glance, not a conversation.</p>') +
+        '</section>' +
+
+        '<section class="panel">' +
+          '<div class="panel__head">' +
+            '<span class="label">History</span>' +
+            (inQueue
+              ? '<span class="badge badge--live">in queue</span>'
+              : '<button class="btn btn--small btn--primary" data-action="client-queue" data-id="' + esc(client.id) + '">Add to queue</button>') +
+          '</div>' +
+          '<ul class="visit-list">' + history + '</ul>' +
+          (client.notes ? '<p class="muted pad">' + esc(client.notes) + '</p>' : '') +
+        '</section>' +
+      '</div>';
+  }
+
+  /* ---------------- views: ledger ---------------- */
+
+  function viewLedger() {
+    var today = L.dayKey(Date.now());
+    var data = L.ledger(state, today);
+    var tiles = [
+      { label: 'Taken today', value: money(data.total), big: true },
+      { label: 'Cuts', value: String(data.cuts) },
+      { label: 'Tips', value: money(data.tips) },
+      { label: 'Average ticket', value: money(data.avgTicket) },
+      { label: 'Waiting time', value: data.avgWait ? Math.round(data.avgWait) + 'm avg' : '\u2014' },
+      { label: 'Chair use', value: Math.round(data.utilisation * 100) + '%' }
+    ];
+
+    var splits = ['cash', 'card', 'transfer'].map(function (m) {
+      return '<div class="split"><span class="label">' + m + '</span><strong>' + money(data[m] || 0) + '</strong></div>';
+    }).join('');
+
+    var chairList = L.chairs(state);
+    var perChair = chairList.length > 1
+      ? '<section class="panel">' +
+          '<div class="panel__head"><span class="label">By chair</span></div>' +
+          '<div class="splits">' + chairList.map(function (chair) {
+            var row = data.byChair[chair.id] || { cuts: 0, total: 0 };
+            return '<div class="split"><span class="label">' + esc(chair.name) + '</span>' +
+              '<strong>' + money(row.total) + '</strong>' +
+              '<span class="muted">' + row.cuts + ' ' + L.plural(row.cuts, 'cut') + '</span></div>';
+          }).join('') + '</div>' +
+        '</section>'
+      : '';
+
+    var rows = data.visits.length
+      ? data.visits.map(function (v) {
+          return '<li class="visit">' +
+            '<div><strong>' + esc(v.name) + '</strong>' +
+            '<span>' + esc(v.serviceName || serviceName(v.serviceId)) + ' \u00b7 ' +
+            L.clockLabel(v.doneAt) + ' \u00b7 ' + v.payment + '</span></div>' +
+            '<div class="visit__amount">' + money(v.price + v.tip) + '</div>' +
+          '</li>';
+        }).join('')
+      : '<p class="muted pad">No cuts logged yet today.</p>';
+
+    return '' +
+      '<div class="stack">' +
+        '<section class="panel">' +
+          '<div class="panel__head">' +
+            '<span class="label">Today \u00b7 ' + new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + '</span>' +
+            '<button class="btn btn--small" data-action="ledger-copy">Copy summary</button>' +
+          '</div>' +
+          '<div class="stat-row stat-row--wrap">' + tiles.map(function (t) {
+            return '<div class="stat' + (t.big ? ' stat--big' : '') + '">' +
+              '<span class="stat__value">' + t.value + '</span>' +
+              '<span class="stat__label">' + t.label + '</span></div>';
+          }).join('') + '</div>' +
+        '</section>' +
+        perChair +
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Payment split</span></div>' +
+          '<div class="splits">' + splits + '</div>' +
+        '</section>' +
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Cuts today</span><span class="muted">' + data.cuts + ' done</span></div>' +
+          '<ul class="visit-list">' + rows + '</ul>' +
+        '</section>' +
+      '</div>';
+  }
+
+  /* ---------------- views: settings ---------------- */
+
+  function qrSvg(text, px) {
+    if (typeof window.qrcode !== 'function' || !text) return '';
+    var qr;
+    try {
+      qr = window.qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+    } catch (e) {
+      return '';
+    }
+    var n = qr.getModuleCount();
+    var margin = 4;
+    var total = n + margin * 2;
+    var cells = [];
+    for (var row = 0; row < n; row++) {
+      for (var col = 0; col < n; col++) {
+        if (qr.isDark(row, col)) {
+          cells.push('<rect x="' + (col + margin) + '" y="' + (row + margin) + '" width="1" height="1"/>');
+        }
+      }
+    }
+    return '<svg class="qr" viewBox="0 0 ' + total + ' ' + total + '" width="' + (px || 150) + '" height="' + (px || 150) + '" role="img" aria-label="QR code">' +
+      '<rect width="' + total + '" height="' + total + '" fill="#ffffff"/>' +
+      '<g fill="#0e1013">' + cells.join('') + '</g></svg>';
+  }
+
+  function sharePanel() {
+    var base = appUrl();
+    if (!base) {
+      return '<section class="panel"><div class="panel__head"><span class="label">Share &amp; QR</span></div>' +
+        '<p class="muted pad">QR codes need the site opened over http or https, not from a file on disk.</p></section>';
+    }
+    var checkinUrl = base + '#/checkin';
+    var bookUrl = base + '#/book';
+    var phoneSet = !!(state.settings.phone && state.settings.phone.replace(/\D/g, '').length >= 8);
+
+    return '<section class="panel">' +
+      '<div class="panel__head"><span class="label">Share &amp; QR</span><span class="muted">print these</span></div>' +
+      '<div class="qr-grid">' +
+        '<figure class="qr-card">' + qrSvg(checkinUrl, 150) +
+          '<figcaption><strong>Check-in tablet</strong>' +
+          '<span>Open on the tablet at the door. Walk-ins add themselves to the queue.</span></figcaption>' +
+          '<button class="btn btn--small" data-action="copy-link" data-url="' + esc(checkinUrl) + '">Copy link</button>' +
+        '</figure>' +
+        '<figure class="qr-card">' + qrSvg(bookUrl, 150) +
+          '<figcaption><strong>Client phones</strong>' +
+          '<span>Printed on a card by the mirror. Opens the booking page and sends a WhatsApp request.</span></figcaption>' +
+          '<button class="btn btn--small" data-action="copy-link" data-url="' + esc(bookUrl) + '">Copy link</button>' +
+        '</figure>' +
+      '</div>' +
+      (phoneSet ? '' : '<p class="muted pad">Add the shop WhatsApp number below so booking requests have somewhere to go.</p>') +
+    '</section>';
+  }
+
+  function viewSettings() {
+    var s = state.settings;
+    var services = state.services.map(function (svc) {
+      return '<li class="service-row">' +
+        '<div><strong>' + esc(svc.name) + '</strong>' +
+        '<span>' + svc.minutes + ' min \u00b7 ' + money(svc.price) + '</span></div>' +
+        '<button class="icon" data-action="service-delete" data-id="' + esc(svc.id) + '" aria-label="Remove service">&times;</button>' +
+      '</li>';
+    }).join('');
+
+    var chairRows = L.chairs(state).map(function (chair) {
+      var count = state.queue.filter(function (q) {
+        return q.chairId === chair.id && (q.status === 'waiting' || q.status === 'chair');
+      }).length;
+      return '<li class="service-row">' +
+        '<input class="chair-name" data-chair-rename="' + esc(chair.id) + '" value="' + esc(chair.name) + '" maxlength="40" aria-label="Chair name">' +
+        '<div class="row row--tight">' +
+          '<span class="badge">' + count + ' active</span>' +
+          '<button class="icon" data-action="chair-remove" data-id="' + esc(chair.id) + '" aria-label="Remove chair">&times;</button>' +
+        '</div>' +
+      '</li>';
+    }).join('');
+
+    return '' +
+      '<div class="stack">' +
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Shop</span></div>' +
+          '<form class="form-grid" data-form="settings-save">' +
+            '<div class="field"><label for="st-shop">Shop name</label>' +
+              '<input id="st-shop" name="shopName" value="' + esc(s.shopName) + '" maxlength="60"></div>' +
+            '<div class="field"><label for="st-barber">Barber on the chair</label>' +
+              '<input id="st-barber" name="barberName" value="' + esc(s.barberName || '') + '" maxlength="40" placeholder="Your name"></div>' +
+            '<div class="field"><label for="st-currency">Currency symbol</label>' +
+              '<input id="st-currency" name="currency" value="' + esc(s.currency) + '" maxlength="4"></div>' +
+            '<div class="field"><label for="st-phone">WhatsApp number</label>' +
+              '<input id="st-phone" name="phone" value="' + esc(s.phone || '') + '" inputmode="tel" placeholder="2348031234567" maxlength="20"></div>' +
+            '<div class="field"><label for="st-hours">Open hours (for chair use)</label>' +
+              '<input id="st-hours" name="openHours" type="number" min="1" max="24" value="' + (s.openHours || 8) + '"></div>' +
+            '<button class="btn btn--primary">Save shop settings</button>' +
+          '</form>' +
+        '</section>' +
+
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Chairs</span><span class="muted">one line each</span></div>' +
+          '<ul class="service-list">' + chairRows + '</ul>' +
+          '<form class="service-add service-add--pair" data-form="chair-add">' +
+            '<input name="name" placeholder="Chair or barber name" maxlength="40" required>' +
+            '<button class="btn">Add chair</button>' +
+          '</form>' +
+        '</section>' +
+
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Services &amp; prices</span></div>' +
+          '<ul class="service-list">' + services + '</ul>' +
+          '<form class="service-add" data-form="service-add">' +
+            '<input name="name" placeholder="Service name" maxlength="40" required>' +
+            '<input name="minutes" type="number" min="5" max="240" placeholder="min" value="30" required>' +
+            '<input name="price" type="number" min="0" step="50" placeholder="price" required>' +
+            '<button class="btn">Add</button>' +
+          '</form>' +
+        '</section>' +
+
+        sharePanel() +
+
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">Your data</span><span class="muted">stored on this device</span></div>' +
+          '<p class="muted pad">Everything lives in this browser. Export a backup before switching phones or clearing the browser.</p>' +
+          '<div class="row row--wrap">' +
+            '<button class="btn" data-action="data-export">Export backup</button>' +
+            '<button class="btn" data-action="data-import">Import backup</button>' +
+            '<button class="btn" data-action="data-demo">Load demo day</button>' +
+            '<button class="btn btn--danger" data-action="data-reset">Reset everything</button>' +
+          '</div>' +
+          '<input type="file" accept="application/json,.json" id="import-file" hidden>' +
+        '</section>' +
+      '</div>';
+  }
+
+  /* ---------------- views: customer display ---------------- */
+
+  function viewDisplay() {
+    var now = Date.now();
+    var chairList = L.chairs(state);
+
+    var blocks = chairList.map(function (chair) {
+      var current = L.chairFor(state, chair.id);
+      var line = L.waitingIn(state, chair.id);
+      var next = line[0] || null;
+      return '<div class="display__now">' +
+        '<p class="display__label">' + esc(chair.name) + '</p>' +
+        '<p class="display__name' + (current ? '' : ' display__name--idle') + '">' +
+          (current ? esc(L.entryLabel(state, current)) : 'Open') + '</p>' +
+        '<p class="display__service">' +
+          (current ? esc(serviceName(current.serviceId)) : 'Next client, come on in') + '</p>' +
+        (next
+          ? '<p class="display__nextup">Up next: ' + esc(L.entryLabel(state, next)) +
+            ' \u00b7 ' + L.minutesLabel(L.estimateWait(state, next.id, now)) + '</p>'
+          : '<p class="display__nextup">No one waiting</p>') +
+      '</div>';
+    }).join('');
+
+    return '' +
+      '<div class="display">' +
+        '<header class="display__head">' +
+          '<span class="display__shop">' + esc(state.settings.shopName) + '</span>' +
+          '<span class="display__clock" data-live-clock>' + L.clockLabel(now) + '</span>' +
+        '</header>' +
+        '<div class="display__body display__body--chairs' + (chairList.length > 1 ? ' display__body--multi' : '') + '">' + blocks + '</div>' +
+        '<footer class="display__foot">' +
+          '<span>' + (state.settings.barberName ? 'Barber: ' + esc(state.settings.barberName) : '') + '</span>' +
+          '<span class="muted">walk-ins welcome</span>' +
+          '<a class="display__exit" href="#/queue" aria-label="Exit display mode">&times;</a>' +
+        '</footer>' +
+      '</div>';
+  }
+
+  /* ---------------- views: check-in kiosk ---------------- */
+
+  function viewCheckin() {
+    var chairList = L.chairs(state);
+
+    if (checkinTicket) {
+      return '<div class="kiosk">' +
+        '<div class="kiosk__card kiosk__card--ticket">' +
+          '<p class="label">You are in the queue</p>' +
+          '<p class="ticket__pos">#' + checkinTicket.position + '</p>' +
+          '<p class="ticket__name">' + esc(checkinTicket.name) + '</p>' +
+          '<p class="ticket__wait">about ' + L.minutesLabel(checkinTicket.wait) + '</p>' +
+          '<p class="muted">' + esc(checkinTicket.chair) + '</p>' +
+          '<button class="btn btn--primary btn--xl" data-action="checkin-reset">Next customer</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    return '<div class="kiosk">' +
+      '<div class="kiosk__card">' +
+        '<p class="kiosk__shop">' + esc(state.settings.shopName) + '</p>' +
+        '<p class="kiosk__sub">Walk-in check-in</p>' +
+        '<form class="kiosk__form" data-form="checkin">' +
+          '<input class="kiosk__input" name="name" placeholder="Your name" required autocomplete="off" maxlength="40">' +
+          '<div class="pick-grid">' +
+            state.services.map(function (svc, i) {
+              return '<label class="pick">' +
+                '<input type="radio" name="serviceId" value="' + esc(svc.id) + '"' + (i === 0 ? ' checked' : '') + '>' +
+                '<span class="pick__name">' + esc(svc.name) + '</span>' +
+                '<span class="pick__meta">' + svc.minutes + ' min \u00b7 ' + money(svc.price) + '</span>' +
+              '</label>';
+            }).join('') +
+          '</div>' +
+          (chairList.length > 1
+            ? '<select name="chairId"><option value="">Whichever chair is free first</option>' +
+              chairList.map(function (c) {
+                return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
+              }).join('') + '</select>'
+            : '') +
+          '<button class="btn btn--primary btn--xl">Join the queue</button>' +
+        '</form>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- views: booking page ---------------- */
+
+  function viewBook() {
+    var s = state.settings;
+    var digits = (s.phone || '').replace(/\D/g, '');
+    var phoneSet = digits.length >= 8;
+
+    return '<div class="booking">' +
+      '<header class="booking__head">' +
+        '<p class="kiosk__shop">' + esc(s.shopName) + '</p>' +
+        '<p class="kiosk__sub">Request a cut</p>' +
+      '</header>' +
+      '<ul class="menu">' + state.services.map(function (svc) {
+        return '<li class="menu__row">' +
+          '<span class="menu__name">' + esc(svc.name) + '</span>' +
+          '<span class="menu__meta">' + svc.minutes + ' min</span>' +
+          '<span class="menu__price">' + money(svc.price) + '</span>' +
+        '</li>';
+      }).join('') + '</ul>' +
+      '<form class="booking__form" data-form="book">' +
+        '<div class="field"><label for="bk-name">Your name</label>' +
+          '<input id="bk-name" name="name" required maxlength="60" autocomplete="name"></div>' +
+        '<div class="field"><label for="bk-service">Service</label>' +
+          '<select id="bk-service" name="serviceId">' + state.services.map(function (svc) {
+            return '<option value="' + esc(svc.id) + '">' + esc(svc.name) + '</option>';
+          }).join('') + '</select></div>' +
+        '<div class="field"><label for="bk-when">When</label>' +
+          '<select id="bk-when" name="when">' +
+            '<option>As soon as possible</option>' +
+            '<option>In about an hour</option>' +
+            '<option>This evening</option>' +
+            '<option>Tomorrow morning</option>' +
+          '</select></div>' +
+        '<button class="btn btn--primary btn--xl"' + (phoneSet ? '' : ' disabled') + '>Send request on WhatsApp</button>' +
+      '</form>' +
+      (phoneSet
+        ? '<p class="muted booking__note">This opens WhatsApp with your request. The shop replies to confirm the slot.</p>'
+        : '<p class="muted booking__note">The shop has not added a WhatsApp number yet, so requests cannot be sent.</p>') +
+      '<a class="booking__back" href="#/queue">Shop staff: open the console</a>' +
+    '</div>';
+  }
+
+  /* ---------------- render ---------------- */
+
+  function render() {
+    var view = $('#view');
+    $$('[data-nav]').forEach(function (link) {
+      link.classList.toggle('is-active', link.getAttribute('data-nav') === route.name);
+    });
+
+    var isDisplay = route.name === 'display';
+    var isBare = isDisplay || route.name === 'checkin' || route.name === 'book';
+
+    document.body.classList.toggle('display-mode', isDisplay);
+    document.body.classList.toggle('bare-mode', isBare);
+    $('#topbar').hidden = isBare;
+    $('#shop-name').textContent = state.settings.shopName;
+
+    if (route.name === 'queue') view.innerHTML = viewQueue();
+    else if (route.name === 'clients' && route.id) view.innerHTML = viewClient(route.id);
+    else if (route.name === 'clients') view.innerHTML = viewClients();
+    else if (route.name === 'ledger') view.innerHTML = viewLedger();
+    else if (route.name === 'settings') view.innerHTML = viewSettings();
+    else if (route.name === 'display') view.innerHTML = viewDisplay();
+    else if (route.name === 'checkin') view.innerHTML = viewCheckin();
+    else if (route.name === 'book') view.innerHTML = viewBook();
+    else view.innerHTML = viewQueue();
+
+    tick();
+  }
+
+  var lastDay = L.dayKey(Date.now());
+
+  /** Cheap updates that should not blow away input focus. */
+  function tick() {
+    var now = Date.now();
+    $$('[data-live-clock]').forEach(function (el) { el.textContent = L.clockLabel(now); });
+
+    $$('[data-progress]').forEach(function (bar) {
+      var chairId = bar.getAttribute('data-progress');
+      var current = L.chairFor(state, chairId);
+      if (!current) return;
+      var elapsed = (now - new Date(current.startedAt || current.addedAt).getTime()) / 60000;
+      var duration = L.entryDuration(state, current);
+      bar.style.width = Math.min(100, (elapsed / duration) * 100).toFixed(1) + '%';
+    });
+
+    var today = L.dayKey(now);
+    if (today !== lastDay) {
+      lastDay = today;
+      render();
+    }
+  }
+
+  /* ---------------- events ---------------- */
+
+  document.addEventListener('click', function (event) {
+    var btn = event.target.closest('[data-action]');
+    var tipBtn = event.target.closest('[data-tip]');
+    if (!btn && !tipBtn) return;
+    var action = btn ? btn.getAttribute('data-action') : '';
+    var id = btn ? btn.getAttribute('data-id') : null;
+
+    switch (action) {
+      case 'sheet-close':
+        closeSheet();
+        break;
+      case 'queue-start':
+        startEntry(id);
+        break;
+      case 'queue-done':
+        settleSheet(id);
+        break;
+      case 'queue-noshow':
+        dropEntry(id, 'noshow');
+        break;
+      case 'queue-remove':
+        dropEntry(id);
+        break;
+      case 'queue-up':
+        moveEntry(id, -1);
+        break;
+      case 'queue-down':
+        moveEntry(id, 1);
+        break;
+      case 'client-new':
+        clientSheet(null);
+        break;
+      case 'client-edit':
+        clientSheet(L.clientById(state, id));
+        break;
+      case 'client-profile':
+        profileSheet(id);
+        break;
+      case 'client-queue': {
+        var client = L.clientById(state, id);
+        enqueue({ clientId: id, name: client ? client.name : '', chairId: L.bestChair(state) });
+        toast((client ? client.name : 'Client') + ' added to ' + L.chairName(state, L.bestChair(state)) + '.');
+        go('#/queue');
+        break;
+      }
+      case 'service-delete':
+        state.services = state.services.filter(function (s) { return s.id !== id; });
+        save();
+        render();
+        toast('Service removed.');
+        break;
+      case 'chair-remove': {
+        var active = state.queue.filter(function (q) {
+          return q.chairId === id && (q.status === 'waiting' || q.status === 'chair');
+        });
+        if (active.length) {
+          toast('Finish or move that chair\u2019s clients first.');
+          break;
+        }
+        if (L.chairs(state).length === 1) {
+          toast('The shop needs at least one chair.');
+          break;
+        }
+        state.chairs = state.chairs.filter(function (c) { return c.id !== id; });
+        save();
+        render();
+        toast('Chair removed.');
+        break;
+      }
+      case 'copy-link':
+        copyText(btn.getAttribute('data-url') || '', 'Link copied.');
+        break;
+      case 'checkin-reset':
+        checkinTicket = null;
+        clearTimeout(checkinTimer);
+        render();
+        break;
+      case 'data-export':
+        exportBackup();
+        break;
+      case 'data-import':
+        $('#import-file').click();
+        break;
+      case 'data-demo': {
+        state = S.demoState();
+        save();
+        render();
+        toast('Demo day loaded.');
+        break;
+      }
+      case 'data-reset': {
+        if (confirm('Delete all clients, queue and history on this device? Export a backup first if you need one.')) {
+          state = S.defaultState();
+          save();
+          render();
+          toast('Everything cleared.');
+        }
+        break;
+      }
+      case 'ledger-copy':
+        copySummary();
+        break;
+    }
+
+    if (tipBtn) {
+      var priceInput = $('#s-price');
+      var tipInput = $('#s-tip');
+      var pct = Number(tipBtn.getAttribute('data-tip'));
+      tipInput.value = Math.round((Number(priceInput.value) || 0) * pct / 100);
+      $$('[data-tip]').forEach(function (b) { b.classList.toggle('is-active', b === tipBtn); });
+    }
+  });
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target.closest('[data-form]');
+    if (!form) return;
+    event.preventDefault();
+    var data = new FormData(form);
+    var kind = form.getAttribute('data-form');
+    var id = form.getAttribute('data-id');
+
+    if (kind === 'queue-add') {
+      var typed = L.cleanText(data.get('name'), 60);
+      if (!typed) return;
+      var match = state.clients.filter(function (c) {
+        return c.name.toLowerCase() === typed.toLowerCase();
+      })[0];
+      if (!match) {
+        match = {
+          id: L.uid('cli'),
+          name: typed,
+          phone: '',
+          notes: '',
+          cadenceDays: 21,
+          createdAt: new Date().toISOString(),
+          profile: null
+        };
+        state.clients.push(match);
+      }
+      var chosenChair = data.get('chairId') || L.bestChair(state);
+      enqueue({ clientId: match.id, name: match.name, serviceId: data.get('serviceId'), chairId: chosenChair });
+      form.reset();
+      render();
+      toast(match.name + ' \u2192 ' + L.chairName(state, chosenChair) + ', ' +
+        L.minutesLabel(L.chairDrain(state, chosenChair)) + ' to clear.');
+      return;
+    }
+
+    if (kind === 'checkin') {
+      var ciName = L.cleanText(data.get('name'), 40);
+      if (!ciName) return;
+      var ciChair = data.get('chairId') || L.bestChair(state);
+      var client = state.clients.filter(function (c) {
+        return c.name.toLowerCase() === ciName.toLowerCase();
+      })[0];
+      if (!client) {
+        client = {
+          id: L.uid('cli'),
+          name: ciName,
+          phone: '',
+          notes: 'Checked in at the door.',
+          cadenceDays: 21,
+          createdAt: new Date().toISOString(),
+          profile: null
+        };
+        state.clients.push(client);
+      }
+      var entry = {
+        id: L.uid('q'),
+        clientId: client.id,
+        name: client.name,
+        serviceId: data.get('serviceId'),
+        chairId: ciChair
+      };
+      enqueue(entry);
+      checkinTicket = {
+        name: client.name,
+        position: L.queuePosition(state, entry.id),
+        wait: L.estimateWait(state, entry.id),
+        chair: L.chairName(state, ciChair)
+      };
+      render();
+      clearTimeout(checkinTimer);
+      checkinTimer = setTimeout(function () {
+        checkinTicket = null;
+        if (route.name === 'checkin') render();
+      }, 20000);
+      return;
+    }
+
+    if (kind === 'book') {
+      var bName = L.cleanText(data.get('name'), 60);
+      var svc = L.serviceById(state, data.get('serviceId'));
+      var when = data.get('when');
+      var digits = (state.settings.phone || '').replace(/\D/g, '');
+      var message = 'Hi ' + state.settings.shopName + ', I would like a cut.\n' +
+        'Name: ' + bName + '\n' +
+        'Service: ' + (svc ? svc.name : 'Cut') + '\n' +
+        'When: ' + when;
+      if (digits.length < 8) {
+        copyText(message, 'No shop number set — request copied instead.');
+        return;
+      }
+      window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(message), '_blank', 'noopener');
+      toast('Opening WhatsApp with your request.');
+      return;
+    }
+
+    if (kind === 'settle') {
+      completeEntry(id, {
+        price: L.positiveNumber(data.get('price'), 0),
+        tip: L.positiveNumber(data.get('tip'), 0),
+        payment: data.get('payment')
+      });
+      return;
+    }
+
+    if (kind === 'client-save') {
+      var name = L.cleanText(data.get('name'), 60);
+      if (!name) return;
+      var existing = id ? L.clientById(state, id) : null;
+      if (existing) {
+        existing.name = name;
+        existing.phone = L.cleanText(data.get('phone'), 30);
+        existing.notes = L.cleanText(data.get('notes'), 400);
+        existing.cadenceDays = Math.max(7, Math.min(120, Number(data.get('cadenceDays')) || 21));
+      } else {
+        state.clients.push({
+          id: L.uid('cli'),
+          name: name,
+          phone: L.cleanText(data.get('phone'), 30),
+          notes: L.cleanText(data.get('notes'), 400),
+          cadenceDays: Math.max(7, Math.min(120, Number(data.get('cadenceDays')) || 21)),
+          createdAt: new Date().toISOString(),
+          profile: null
+        });
+      }
+      save();
+      closeSheet();
+      render();
+      toast(existing ? 'Client updated.' : 'Client added.');
+      return;
+    }
+
+    if (kind === 'profile-save') {
+      var profileClient = L.clientById(state, id);
+      if (!profileClient) return;
+      profileClient.profile = L.normaliseProfile({
+        sides: data.get('sides'),
+        top: data.get('top'),
+        nape: data.get('nape'),
+        fade: data.get('fade'),
+        beard: data.get('beard'),
+        part: data.get('part'),
+        lineup: data.get('lineup') === 'on',
+        notes: L.cleanText(data.get('notes'), 300)
+      });
+      save();
+      closeSheet();
+      render();
+      toast('Blueprint saved \u2014 ' + L.summaryLine(profileClient.profile));
+      return;
+    }
+
+    if (kind === 'settings-save') {
+      state.settings.shopName = L.cleanText(data.get('shopName'), 60) || state.settings.shopName;
+      state.settings.barberName = L.cleanText(data.get('barberName'), 40);
+      state.settings.currency = L.cleanText(data.get('currency'), 4) || state.settings.currency;
+      state.settings.phone = L.cleanText(data.get('phone'), 20).replace(/[^\d+]/g, '');
+      state.settings.openHours = Math.max(1, Math.min(24, Number(data.get('openHours')) || 8));
+      save();
+      render();
+      toast('Shop settings saved.');
+      return;
+    }
+
+    if (kind === 'chair-add') {
+      var chairLabel = L.cleanText(data.get('name'), 40);
+      if (!chairLabel) return;
+      state.chairs.push({ id: L.uid('chair'), name: chairLabel });
+      save();
+      render();
+      toast('Chair added.');
+      return;
+    }
+
+    if (kind === 'service-add') {
+      var serviceNameValue = L.cleanText(data.get('name'), 40);
+      if (!serviceNameValue) return;
+      state.services.push({
+        id: L.uid('svc'),
+        name: serviceNameValue,
+        minutes: Math.max(5, Math.min(240, Number(data.get('minutes')) || 30)),
+        price: L.positiveNumber(data.get('price'), 0)
+      });
+      save();
+      render();
+      toast('Service added.');
+      return;
+    }
+  });
+
+  document.addEventListener('input', function (event) {
+    var target = event.target;
+    if (target.matches('[data-input="client-search"]')) {
+      viewClients.query = target.value;
+      var pos = target.selectionStart;
+      render();
+      var next = $('[data-input="client-search"]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      return;
+    }
+
+    var form = target.closest('[data-form="profile-save"]');
+    if (!form) return;
+    var preview = $('#bp-preview');
+    if (!preview) return;
+    preview.innerHTML = L.cutBlueprint({
+      sides: form.elements.sides.value,
+      top: form.elements.top.value,
+      nape: form.elements.nape.value,
+      fade: form.elements.fade.value,
+      beard: form.elements.beard.value,
+      part: form.elements.part.value,
+      lineup: form.elements.lineup.checked
+    }, { id: 'bp-live' });
+  });
+
+  document.addEventListener('change', function (event) {
+    var target = event.target;
+
+    if (target.id === 'import-file' && target.files && target.files[0]) {
+      var file = target.files[0];
+      var reader = new FileReader();
+      reader.onload = function () {
+        var result = S.importJSON(String(reader.result));
+        if (!result.ok) { toast(result.error); return; }
+        state = result.state;
+        save();
+        render();
+        toast('Backup restored.');
+      };
+      reader.readAsText(file);
+      return;
+    }
+
+    if (target.matches('[data-chair-rename]')) {
+      var chairId = target.getAttribute('data-chair-rename');
+      var chair = L.chairById(state, chairId);
+      if (!chair) return;
+      var name = L.cleanText(target.value, 40);
+      if (!name || name === chair.name) { target.value = chair.name; return; }
+      chair.name = name;
+      save();
+      render();
+      toast('Chair renamed.');
+    }
+  });
+
+  window.addEventListener('storage', function (event) {
+    if (event.key !== S.KEY) return;
+    state = S.load();
+    render();
+  });
+
+  window.addEventListener('hashchange', function () {
+    route = parseHash();
+    if (route.name !== 'checkin') {
+      checkinTicket = null;
+      clearTimeout(checkinTimer);
+    }
+    closeSheet();
+    render();
+  });
+
+  /* ---------------- data helpers ---------------- */
+
+  function copyText(text, message) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(message); },
+        function () { window.prompt('Copy:', text); });
+    } else {
+      window.prompt('Copy:', text);
+    }
+  }
+
+  function exportBackup() {
+    var blob = new Blob([S.exportJSON(state)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'chairside-' + L.dayKey(Date.now()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    toast('Backup downloaded.');
+  }
+
+  function copySummary() {
+    var data = L.ledger(state, L.dayKey(Date.now()));
+    var lines = [
+      state.settings.shopName + ' \u2014 ' + new Date().toLocaleDateString(),
+      'Cuts: ' + data.cuts,
+      'Takings: ' + money(data.revenue),
+      'Tips: ' + money(data.tips),
+      'Total: ' + money(data.total),
+      'Cash ' + money(data.cash || 0) + ' \u00b7 Card ' + money(data.card || 0) + ' \u00b7 Transfer ' + money(data.transfer || 0)
+    ];
+    copyText(lines.join('\n'), 'Day summary copied.');
+  }
+
+  /* ---------------- boot ---------------- */
+
+  var booted = false;
+
+  function boot() {
+    if (booted) return;
+    booted = true;
+    route = parseHash();
+    render();
+    setInterval(tick, 15000);
+
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* offline mode is a bonus, not a requirement */ });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+  if (document.readyState !== 'loading') boot();
+})();

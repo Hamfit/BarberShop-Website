@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Chairside">
+  <rect width="512" height="512" rx="112" fill="#0e1013"/>
+  <rect x="40" y="40" width="432" height="432" rx="84" fill="none" stroke="#c9a24a" stroke-opacity="0.25" stroke-width="4"/>
+  <g fill="none" stroke="#c9a24a" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 128 L362 384"/>
+    <path d="M362 128 L150 384"/>
+  </g>
+  <circle cx="150" cy="128" r="34" fill="#0e1013" stroke="#e3bd66" stroke-width="20"/>
+  <circle cx="362" cy="128" r="34" fill="#0e1013" stroke="#e3bd66" stroke-width="20"/>
+  <circle cx="150" cy="384" r="30" fill="#e3bd66"/>
+  <circle cx="362" cy="384" r="30" fill="#e3bd66"/>
+</svg>
