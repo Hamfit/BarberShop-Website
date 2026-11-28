@@ -75,6 +75,29 @@ Node.
 
 There is no build command in `package.json`, so Vercel skips the build step.
 
+## Look and feel
+
+Photography-led rather than a form on a grey page: a full-bleed shop hero, a
+portrait per chair, and the tools of the trade on the booking page. Fraunces and
+Inter are self-hosted in `assets/fonts/` (SIL Open Font License), so there is
+still no network request at runtime.
+
+The console is built for one thumb while the other hand is busy:
+
+- Each busy chair carries a live ring that fills as the cut runs and turns red
+  when it runs over.
+- Queue rows drag between positions and between chairs; the arrow buttons remain
+  as the keyboard and touch fallback.
+- Ledger figures count up on arrival, and the payment and per-chair splits are
+  drawn as bars instead of a wall of numbers.
+- Completing a cut, or a check-in at the kiosk, fires a short confetti burst. All
+  motion respects `prefers-reduced-motion`.
+- Booking times are chips that set a hidden field, so the WhatsApp message still
+  carries the exact slot.
+
+Images were generated for this project. They live in `assets/` and are part of
+the service-worker shell, so the shop still looks right with the wifi off.
+
 ## Data
 
 All data lives in this browser's `localStorage` on this device — nothing is sent
@@ -91,7 +114,8 @@ anywhere. Clearing browser data deletes the shop's records, so:
 | `logic.js` | Pure domain maths: per-chair waits, ledger, cadence, blueprint SVG |
 | `store.js` | The only module that touches persistence; repairs bad data on load |
 | `app.js` | Shell: hash routing, views, event delegation |
-| `styles.css` | Design system |
+| `styles.css` | Design system: charcoal, brass, photography, motion |
+| `assets/` | Generated photography and self-hosted fonts |
 | `vendor/qrcode.js` | MIT QR encoder (Kazuhiko Arase), unmodified |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline shell and install |
 | `legacy/` | The original 2024 page and its styles |

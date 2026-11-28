@@ -2,7 +2,7 @@
  * The shop's wifi drops; the queue must not. Cache the app shell and serve it
  * from disk, refreshing in the background when the network is there.
  */
-var CACHE = 'chairside-v2';
+var CACHE = 'chairside-v3';
 var SHELL = [
   './',
   './index.html',
@@ -12,7 +12,13 @@ var SHELL = [
   './app.js',
   './vendor/qrcode.js',
   './manifest.webmanifest',
-  './icon.svg'
+  './icon.svg',
+  './assets/hero-shop.jpg',
+  './assets/tools.jpg',
+  './assets/barber-tunde.jpg',
+  './assets/barber-segun.jpg',
+  './assets/fonts/Fraunces.woff2',
+  './assets/fonts/Inter.woff2'
 ];
 
 self.addEventListener('install', function (event) {

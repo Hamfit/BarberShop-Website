@@ -30,6 +30,71 @@
 
   function money(n) { return L.money(n, state.settings.currency); }
 
+  /* ---------------- presentation helpers ---------------- */
+
+  var CHAIR_PHOTOS = ['assets/barber-tunde.jpg', 'assets/barber-segun.jpg'];
+
+  function initials(name) {
+    var parts = String(name || '').trim().split(/\s+/);
+    var first = parts[0] ? parts[0].charAt(0) : '\u00b7';
+    var last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+    return (first + last).toUpperCase();
+  }
+
+  function tone(name) {
+    var s = String(name || '');
+    var sum = 0;
+    for (var i = 0; i < s.length; i++) sum += s.charCodeAt(i);
+    return sum % 5;
+  }
+
+  function chairPhoto(index) {
+    return CHAIR_PHOTOS[index % CHAIR_PHOTOS.length];
+  }
+
+  function greeting() {
+    var h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  /** Number spans that count up when a view is painted. */
+  function countSpan(value, kind) {
+    var n = Number(value) || 0;
+    var text = kind === 'money' ? money(n) : kind === 'pct' ? Math.round(n) + '%' : String(Math.round(n));
+    return '<span data-count="' + n + '" data-kind="' + (kind || 'int') + '">' + text + '</span>';
+  }
+
+  function queueHero(now) {
+    var chairList = L.chairs(state);
+    var waiting = L.waiting(state).length;
+    var data = L.ledger(state, L.dayKey(now));
+    var who = state.settings.barberName ? greeting() + ', ' + state.settings.barberName : state.settings.shopName;
+    var line = waiting
+      ? waiting + ' ' + L.plural(waiting, 'client') + ' waiting \u00b7 the queue clears in ' + L.minutesLabel(L.shopDrain(state, now))
+      : 'The queue is clear. Add a walk-in, or let the door kiosk take them.';
+
+    return '<section class="hero">' +
+      '<img class="hero__img" src="assets/hero-shop.jpg" alt="A barber shaping a fade under warm shop light" fetchpriority="high">' +
+      '<div class="hero__scrim"></div>' +
+      '<div class="hero__actions">' +
+        '<a class="hero__chip" href="#/display">Customer display</a>' +
+        '<a class="hero__chip" href="#/checkin">Door kiosk</a>' +
+      '</div>' +
+      '<div class="hero__body">' +
+        '<p class="hero__kicker"><i class="pulse"></i>' + esc(chairList.length + ' ' + L.plural(chairList.length, 'chair') + ' \u00b7 open now') + '</p>' +
+        '<h1 class="hero__title">' + esc(who) + '</h1>' +
+        '<p class="hero__sub">' + esc(line) + '</p>' +
+        '<div class="hero__stats">' +
+          '<div class="hero__stat"><span class="hero__stat-value">' + countSpan(data.total, 'money') + '</span><span class="hero__stat-label">taken today</span></div>' +
+          '<div class="hero__stat"><span class="hero__stat-value">' + countSpan(data.cuts, 'int') + '</span><span class="hero__stat-label">cuts</span></div>' +
+          '<div class="hero__stat"><span class="hero__stat-value">' + countSpan(waiting, 'int') + '</span><span class="hero__stat-label">waiting</span></div>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
   function save() { S.save(state); }
 
   function toast(message) {
@@ -138,6 +203,7 @@
     closeSheet();
     render();
     toast(label + ' done \u2014 ' + money(payload.price + payload.tip));
+    celebrate();
   }
 
   function dropEntry(id, status) {
@@ -204,6 +270,7 @@
             '<button type="button" class="chip" data-tip="20">20%</button>' +
           '</div>' +
           '<input id="s-tip" name="tip" type="number" min="0" step="50" value="0"></div>' +
+        '<div class="settle-total"><span class="label">Total</span><strong id="s-total">' + money(price) + '</strong></div>' +
         '<div class="field"><label>Paid with</label>' +
           '<select name="payment">' +
             '<option value="cash">Cash</option>' +
@@ -286,10 +353,12 @@
     var wait = L.estimateWait(state, entry.id, now);
     var client = entry.clientId ? L.clientById(state, entry.clientId) : null;
     var quick = client && client.profile ? L.summaryLine(client.profile) : '';
-    return '<li class="queue__item">' +
-      '<span class="queue__pos">' + String(index + 1).padStart(2, '0') + '</span>' +
+    var label = L.entryLabel(state, entry);
+    return '<li class="queue__item" draggable="true" data-queue-id="' + esc(entry.id) + '">' +
+      '<span class="queue__grip" aria-hidden="true">\u22ee\u22ee</span>' +
+      '<span class="queue__avatar" data-tone="' + tone(label) + '">' + esc(initials(label)) + '</span>' +
       '<div class="queue__who">' +
-        '<strong>' + esc(L.entryLabel(state, entry)) + '</strong>' +
+        '<strong>' + esc(label) + '</strong>' +
         '<span>' + esc(serviceName(entry.serviceId)) + ' \u00b7 ' + L.minutesLabel(wait) + ' wait' +
           (quick ? ' \u00b7 <em>' + esc(quick) + '</em>' : '') + '</span>' +
       '</div>' +
@@ -301,10 +370,22 @@
     '</li>';
   }
 
-  function chairPanel(chair, now) {
+  function chairCard(chair, index, now) {
     var current = L.chairFor(state, chair.id);
     var line = L.waitingIn(state, chair.id);
     var drain = L.chairDrain(state, chair.id, now);
+
+    var head =
+      '<div class="chair-card__head">' +
+        '<img class="chair-card__face" src="' + chairPhoto(index) + '" alt="" loading="lazy" width="42" height="42">' +
+        '<div class="chair-card__id">' +
+          '<span class="chair-card__name">' + esc(chair.name) + '</span>' +
+          '<span class="chair-card__meta">' + (current ? 'in the chair' : 'open') +
+            (line.length ? ' \u00b7 ' + line.length + ' waiting \u00b7 ' + L.minutesLabel(drain) + ' to clear' : ' \u00b7 nobody waiting') +
+          '</span>' +
+        '</div>' +
+        '<span class="pill ' + (current ? 'pill--busy' : 'pill--open') + '">' + (current ? 'cutting' : 'open') + '</span>' +
+      '</div>';
 
     var body;
     if (current) {
@@ -313,27 +394,40 @@
       var pct = Math.min(100, (elapsed / duration) * 100);
       var over = elapsed > duration;
       var client = current.clientId ? L.clientById(state, current.clientId) : null;
+      var circumference = 2 * Math.PI * 34;
       body =
-        '<div class="now__name">' + esc(L.entryLabel(state, current)) + '</div>' +
-        '<div class="now__meta">' + esc(serviceName(current.serviceId)) + ' \u00b7 ' +
-          money(L.entryPrice(state, current)) + ' \u00b7 ' + L.minutesLabel(elapsed) + ' in' +
-          (over ? ' \u00b7 running long' : '') + '</div>' +
-        '<div class="progress' + (over ? ' progress--over' : '') + '">' +
-          '<span data-progress="' + esc(chair.id) + '" style="width:' + pct.toFixed(1) + '%"></span></div>' +
+        '<div class="now">' +
+          '<div class="now__info">' +
+            '<div class="now__name">' + esc(L.entryLabel(state, current)) + '</div>' +
+            '<div class="now__meta">' + esc(serviceName(current.serviceId)) + ' \u00b7 ' + money(L.entryPrice(state, current)) +
+              ' \u00b7 <span class="amber">' + L.minutesLabel(elapsed) + ' in</span>' + (over ? ' \u00b7 over' : '') + '</div>' +
+            '<div class="progress' + (over ? ' progress--over' : '') + '">' +
+              '<span data-progress="' + esc(chair.id) + '" style="width:' + pct.toFixed(1) + '%"></span></div>' +
+            '<div class="chair-card__foot">' +
+              '<button class="btn btn--primary" data-action="queue-done" data-id="' + esc(current.id) + '">Complete cut</button>' +
+              '<button class="btn btn--small" data-action="queue-noshow" data-id="' + esc(current.id) + '">No-show</button>' +
+              '<button class="btn btn--small btn--ghost" data-action="queue-remove" data-id="' + esc(current.id) + '">Remove</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ring' + (over ? ' ring--over' : '') + '" data-ring="' + esc(chair.id) + '">' +
+            '<svg viewBox="0 0 84 84" aria-hidden="true">' +
+              '<circle class="ring__track" cx="42" cy="42" r="34"/>' +
+              '<circle class="ring__fill" cx="42" cy="42" r="34" stroke-dasharray="' + circumference.toFixed(2) +
+                '" stroke-dashoffset="' + (circumference * (1 - pct / 100)).toFixed(2) + '"/>' +
+            '</svg>' +
+            '<span class="ring__label"><b data-ring-mins>' + Math.round(elapsed) + 'm</b>' +
+              '<small data-ring-cap>' + (over ? 'over' : 'in chair') + '</small></span>' +
+          '</div>' +
+        '</div>' +
         (client && client.profile
           ? '<div class="now__blueprint">' + L.cutBlueprint(client.profile, { id: 'bp-' + chair.id }) +
             '<p class="blueprint-caption">' + esc(L.summaryLine(client.profile)) + '</p></div>'
-          : '') +
-        '<div class="row">' +
-          '<button class="btn btn--primary" data-action="queue-done" data-id="' + esc(current.id) + '">Complete cut</button>' +
-          '<button class="btn" data-action="queue-noshow" data-id="' + esc(current.id) + '">No-show</button>' +
-          '<button class="btn btn--ghost" data-action="queue-remove" data-id="' + esc(current.id) + '">Remove</button>' +
-        '</div>';
+          : '');
     } else {
       body =
         '<div class="empty">' +
           '<p class="empty__title">Chair is open</p>' +
-          '<p class="muted">' + (line.length ? 'Call the next client in when you are ready.' : 'Nobody waiting.') + '</p>' +
+          '<p class="muted">' + (line.length ? 'Call ' + esc(L.entryLabel(state, line[0])) + ' in when you are ready.' : 'Nobody waiting \u2014 add a walk-in above.') + '</p>' +
           (line.length
             ? '<button class="btn btn--primary" data-action="queue-start" data-id="' + esc(line[0].id) + '">Start ' + esc(L.entryLabel(state, line[0])) + '</button>'
             : '') +
@@ -341,18 +435,16 @@
     }
 
     var listHtml = line.length
-      ? '<ol class="queue">' + line.map(function (entry, index) {
-          return queueItem(entry, index, line.length, now);
+      ? '<div class="divider"></div>' +
+        '<div class="queue-head"><span class="label">Waiting</span><span class="label">' + line.length + ' in line</span></div>' +
+        '<ol class="queue">' + line.map(function (entry, i) {
+          return queueItem(entry, i, line.length, now);
         }).join('') + '</ol>'
-      : '<p class="muted pad">Nobody waiting.</p>';
+      : '';
 
-    return '<section class="panel chair-panel' + (current ? ' chair-panel--busy' : '') + '">' +
-      '<div class="panel__head">' +
-        '<span class="label">' + esc(chair.name) + '</span>' +
-        '<span class="muted">' + (current ? 'busy' : 'open') + (line.length ? ' \u00b7 ' + line.length + ' waiting \u00b7 clears in ' + L.minutesLabel(drain) : '') + '</span>' +
-      '</div>' +
-      body +
-      (line.length ? '<div class="divider"></div>' + listHtml : '') +
+    return '<section class="chair-card' + (current ? ' chair-card--busy' : '') + '">' +
+      head +
+      '<div class="chair-card__body">' + body + listHtml + '</div>' +
     '</section>';
   }
 
@@ -361,22 +453,26 @@
     var chairList = L.chairs(state);
     var totalWaiting = L.waiting(state).length;
     var chairOptions = chairList.length > 1
-      ? '<select name="chairId"><option value="">Any chair</option>' +
+      ? '<label class="quickadd__field"><span>Chair</span>' +
+        '<select name="chairId"><option value="">Any chair</option>' +
         chairList.map(function (c) {
           return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
-        }).join('') + '</select>'
+        }).join('') + '</select></label>'
       : '';
 
     return '' +
       '<div class="stack">' +
+        queueHero(now) +
         '<form class="quickadd" data-form="queue-add">' +
           '<div class="quickadd__row' + (chairOptions ? ' quickadd__row--3' : '') + '">' +
-            '<input name="name" placeholder="Walk-in name" list="client-list" autocomplete="off" maxlength="60" required>' +
-            '<select name="serviceId">' +
-              state.services.map(function (s) {
-                return '<option value="' + esc(s.id) + '">' + esc(s.name) + ' \u00b7 ' + s.minutes + 'm</option>';
-              }).join('') +
-            '</select>' +
+            '<label class="quickadd__field"><span>Walk-in</span>' +
+              '<input name="name" placeholder="Name, or &ldquo;red cap&rdquo;" list="client-list" autocomplete="off" maxlength="60" required></label>' +
+            '<label class="quickadd__field"><span>Service</span>' +
+              '<select name="serviceId">' +
+                state.services.map(function (s) {
+                  return '<option value="' + esc(s.id) + '">' + esc(s.name) + ' \u00b7 ' + s.minutes + 'm</option>';
+                }).join('') +
+              '</select></label>' +
             chairOptions +
             '<button class="btn btn--primary">Add to queue</button>' +
           '</div>' +
@@ -390,8 +486,8 @@
           '<span class="muted">' + totalWaiting + ' waiting \u00b7 clears in ' + L.minutesLabel(L.shopDrain(state, now)) + '</span>' +
         '</div>' +
 
-        '<div class="chairs">' + chairList.map(function (chair) {
-          return chairPanel(chair, now);
+        '<div class="chairs">' + chairList.map(function (chair, i) {
+          return chairCard(chair, i, now);
         }).join('') + '</div>' +
       '</div>';
   }
@@ -418,6 +514,7 @@
               ? '<span class="badge">' + stats.daysSince + 'd ago</span>'
               : '<span class="badge">new</span>';
           return '<li class="client-row">' +
+            '<span class="queue__avatar" data-tone="' + tone(c.name) + '">' + esc(initials(c.name)) + '</span>' +
             '<a class="client-row__main" href="#/clients/' + esc(c.id) + '">' +
               '<strong>' + esc(c.name) + '</strong>' +
               '<span>' + esc(c.profile ? L.summaryLine(c.profile) : 'No blueprint yet') + '</span>' +
@@ -469,8 +566,11 @@
         '<a class="back" href="#/clients">&larr; All clients</a>' +
         '<section class="panel">' +
           '<div class="panel__head">' +
-            '<div><h2 class="client-name">' + esc(client.name) + '</h2>' +
-            '<p class="muted">' + (client.phone ? esc(client.phone) + ' \u00b7 ' : '') + 'every ' + stats.cadence + ' days</p></div>' +
+            '<div class="client-hero">' +
+              '<span class="client-hero__avatar">' + esc(initials(client.name)) + '</span>' +
+              '<div><h2 class="client-name">' + esc(client.name) + '</h2>' +
+              '<p class="muted">' + (client.phone ? esc(client.phone) + ' \u00b7 ' : '') + 'every ' + stats.cadence + ' days</p></div>' +
+            '</div>' +
             '<div class="row row--tight">' +
               '<button class="btn btn--small" data-action="client-edit" data-id="' + esc(client.id) + '">Edit</button>' +
             '</div>' +
@@ -514,31 +614,40 @@
   function viewLedger() {
     var today = L.dayKey(Date.now());
     var data = L.ledger(state, today);
+    var chairList = L.chairs(state);
+
     var tiles = [
-      { label: 'Taken today', value: money(data.total), big: true },
-      { label: 'Cuts', value: String(data.cuts) },
-      { label: 'Tips', value: money(data.tips) },
-      { label: 'Average ticket', value: money(data.avgTicket) },
-      { label: 'Waiting time', value: data.avgWait ? Math.round(data.avgWait) + 'm avg' : '\u2014' },
-      { label: 'Chair use', value: Math.round(data.utilisation * 100) + '%' }
+      { label: 'Cuts', value: countSpan(data.cuts, 'int') },
+      { label: 'Average ticket', value: countSpan(data.avgTicket, 'money') },
+      { label: 'Tips', value: countSpan(data.tips, 'money') },
+      { label: 'Chair use', value: countSpan(data.utilisation * 100, 'pct') }
     ];
 
-    var splits = ['cash', 'card', 'transfer'].map(function (m) {
-      return '<div class="split"><span class="label">' + m + '</span><strong>' + money(data[m] || 0) + '</strong></div>';
+    var methods = ['cash', 'card', 'transfer'].map(function (m) { return { key: m, value: data[m] || 0 }; });
+    var methodMax = Math.max(1, methods[0].value, methods[1].value, methods[2].value);
+    var methodBars = methods.map(function (m, i) {
+      return '<div class="chart__col">' +
+        '<div class="chart__track"><div class="chart__bar" data-tone="' + i + '" style="height:' +
+          Math.max(4, Math.round((m.value / methodMax) * 96)) + 'px"></div></div>' +
+        '<span class="chart__cap">' + esc(m.key) + '</span>' +
+        '<span class="chart__cap" style="color:var(--paper)">' + money(m.value) + '</span>' +
+      '</div>';
     }).join('');
 
-    var chairList = L.chairs(state);
-    var perChair = chairList.length > 1
-      ? '<section class="panel">' +
-          '<div class="panel__head"><span class="label">By chair</span></div>' +
-          '<div class="splits">' + chairList.map(function (chair) {
-            var row = data.byChair[chair.id] || { cuts: 0, total: 0 };
-            return '<div class="split"><span class="label">' + esc(chair.name) + '</span>' +
-              '<strong>' + money(row.total) + '</strong>' +
-              '<span class="muted">' + row.cuts + ' ' + L.plural(row.cuts, 'cut') + '</span></div>';
-          }).join('') + '</div>' +
-        '</section>'
-      : '';
+    var chairMax = Math.max(1, chairList.reduce(function (max, c) {
+      var row = data.byChair[c.id] || { total: 0 };
+      return Math.max(max, row.total);
+    }, 0));
+    var chairBars = chairList.map(function (chair, i) {
+      var row = data.byChair[chair.id] || { cuts: 0, total: 0 };
+      return '<div class="chart__col">' +
+        '<div class="chart__track"><div class="chart__bar" data-tone="' + (i % 3) + '" style="height:' +
+          Math.max(4, Math.round((row.total / chairMax) * 88)) + 'px"></div></div>' +
+        '<span class="chart__cap">' + esc(chair.name) + '</span>' +
+        '<span class="chart__cap" style="color:var(--paper)">' + money(row.total) + '</span>' +
+        '<span class="chart__cap" style="color:var(--faint)">' + row.cuts + ' ' + L.plural(row.cuts, 'cut') + '</span>' +
+      '</div>';
+    }).join('');
 
     var rows = data.visits.length
       ? data.visits.map(function (v) {
@@ -553,22 +662,33 @@
 
     return '' +
       '<div class="stack">' +
-        '<section class="panel">' +
-          '<div class="panel__head">' +
-            '<span class="label">Today \u00b7 ' + new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + '</span>' +
-            '<button class="btn btn--small" data-action="ledger-copy">Copy summary</button>' +
+        '<section class="ledger-hero">' +
+          '<div>' +
+            '<p class="label">Today \u00b7 ' + new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + '</p>' +
+            '<div class="ledger-hero__value">' + countSpan(data.total, 'money') + '</div>' +
+            '<p class="muted" style="margin:6px 0 0">' + money(data.revenue) + ' in cuts \u00b7 ' + money(data.tips) + ' in tips \u00b7 ' +
+              (data.avgWait ? Math.round(data.avgWait) + 'm average wait' : 'no waits logged') + '</p>' +
           '</div>' +
-          '<div class="stat-row stat-row--wrap">' + tiles.map(function (t) {
-            return '<div class="stat' + (t.big ? ' stat--big' : '') + '">' +
-              '<span class="stat__value">' + t.value + '</span>' +
-              '<span class="stat__label">' + t.label + '</span></div>';
-          }).join('') + '</div>' +
+          '<button class="btn btn--small" data-action="ledger-copy">Copy summary</button>' +
         '</section>' +
-        perChair +
+
+        '<div class="tiles">' + tiles.map(function (t) {
+          return '<div class="tile"><span class="tile__value">' + t.value + '</span>' +
+            '<span class="tile__label">' + t.label + '</span></div>';
+        }).join('') + '</div>' +
+
         '<section class="panel">' +
-          '<div class="panel__head"><span class="label">Payment split</span></div>' +
-          '<div class="splits">' + splits + '</div>' +
+          '<div class="panel__head"><span class="label">How they paid</span>' +
+            '<span class="muted">' + data.cuts + ' ' + L.plural(data.cuts, 'cut') + ' banked</span></div>' +
+          '<div class="chart">' + methodBars + '</div>' +
         '</section>' +
+
+        '<section class="panel">' +
+          '<div class="panel__head"><span class="label">By chair</span>' +
+            '<span class="muted">' + Math.round(data.utilisation * 100) + '% of open hours on the floor</span></div>' +
+          '<div class="chart">' + chairBars + '</div>' +
+        '</section>' +
+
         '<section class="panel">' +
           '<div class="panel__head"><span class="label">Cuts today</span><span class="muted">' + data.cuts + ' done</span></div>' +
           '<ul class="visit-list">' + rows + '</ul>' +
@@ -720,12 +840,17 @@
       var current = L.chairFor(state, chair.id);
       var line = L.waitingIn(state, chair.id);
       var next = line[0] || null;
+      var onChair = current
+        ? Math.max(0, Math.round((now - new Date(current.startedAt || current.addedAt).getTime()) / 60000))
+        : 0;
       return '<div class="display__now">' +
         '<p class="display__label">' + esc(chair.name) + '</p>' +
         '<p class="display__name' + (current ? '' : ' display__name--idle') + '">' +
           (current ? esc(L.entryLabel(state, current)) : 'Open') + '</p>' +
         '<p class="display__service">' +
-          (current ? esc(serviceName(current.serviceId)) : 'Next client, come on in') + '</p>' +
+          (current
+            ? esc(serviceName(current.serviceId)) + ' \u00b7 ' + L.minutesLabel(onChair) + ' in'
+            : 'Next client, come on in') + '</p>' +
         (next
           ? '<p class="display__nextup">Up next: ' + esc(L.entryLabel(state, next)) +
             ' \u00b7 ' + L.minutesLabel(L.estimateWait(state, next.id, now)) + '</p>'
@@ -735,6 +860,7 @@
 
     return '' +
       '<div class="display">' +
+        '<img class="display__bg" src="assets/hero-shop.jpg" alt="" aria-hidden="true">' +
         '<header class="display__head">' +
           '<span class="display__shop">' + esc(state.settings.shopName) + '</span>' +
           '<span class="display__clock" data-live-clock>' + L.clockLabel(now) + '</span>' +
@@ -754,7 +880,8 @@
     var chairList = L.chairs(state);
 
     if (checkinTicket) {
-      return '<div class="kiosk">' +
+      return '<img class="kiosk-bg" src="assets/hero-shop.jpg" alt="" aria-hidden="true">' +
+        '<div class="kiosk">' +
         '<div class="kiosk__card kiosk__card--ticket">' +
           '<p class="label">You are in the queue</p>' +
           '<p class="ticket__pos">#' + checkinTicket.position + '</p>' +
@@ -766,7 +893,8 @@
       '</div>';
     }
 
-    return '<div class="kiosk">' +
+    return '<img class="kiosk-bg" src="assets/hero-shop.jpg" alt="" aria-hidden="true">' +
+      '<div class="kiosk">' +
       '<div class="kiosk__card">' +
         '<p class="kiosk__shop">' + esc(state.settings.shopName) + '</p>' +
         '<p class="kiosk__sub">Walk-in check-in</p>' +
@@ -799,37 +927,39 @@
     var s = state.settings;
     var digits = (s.phone || '').replace(/\D/g, '');
     var phoneSet = digits.length >= 8;
+    var whens = ['As soon as possible', 'In about an hour', 'This evening', 'Tomorrow morning'];
 
     return '<div class="booking">' +
-      '<header class="booking__head">' +
-        '<p class="kiosk__shop">' + esc(s.shopName) + '</p>' +
-        '<p class="kiosk__sub">Request a cut</p>' +
-      '</header>' +
-      '<ul class="menu">' + state.services.map(function (svc) {
-        return '<li class="menu__row">' +
-          '<span class="menu__name">' + esc(svc.name) + '</span>' +
-          '<span class="menu__meta">' + svc.minutes + ' min</span>' +
-          '<span class="menu__price">' + money(svc.price) + '</span>' +
-        '</li>';
-      }).join('') + '</ul>' +
+      '<section class="booking__hero">' +
+        '<img src="assets/tools.jpg" alt="Clippers, a straight razor and a shaving brush on a walnut counter">' +
+        '<div class="booking__head">' +
+          '<p class="kiosk__shop">' + esc(s.shopName) + '</p>' +
+          '<p class="kiosk__sub">Request a cut</p>' +
+        '</div>' +
+      '</section>' +
+
+      '<div class="svc-cards">' + state.services.map(function (svc) {
+        return '<div class="svc-card"><span>' + svc.minutes + ' min</span>' +
+          '<strong>' + esc(svc.name) + '</strong>' +
+          '<b>' + money(svc.price) + '</b></div>';
+      }).join('') + '</div>' +
+
       '<form class="booking__form" data-form="book">' +
         '<div class="field"><label for="bk-name">Your name</label>' +
-          '<input id="bk-name" name="name" required maxlength="60" autocomplete="name"></div>' +
+          '<input id="bk-name" name="name" required maxlength="60" autocomplete="name" placeholder="So the barber knows who is coming"></div>' +
         '<div class="field"><label for="bk-service">Service</label>' +
           '<select id="bk-service" name="serviceId">' + state.services.map(function (svc) {
-            return '<option value="' + esc(svc.id) + '">' + esc(svc.name) + '</option>';
+            return '<option value="' + esc(svc.id) + '">' + esc(svc.name) + ' \u00b7 ' + money(svc.price) + '</option>';
           }).join('') + '</select></div>' +
-        '<div class="field"><label for="bk-when">When</label>' +
-          '<select id="bk-when" name="when">' +
-            '<option>As soon as possible</option>' +
-            '<option>In about an hour</option>' +
-            '<option>This evening</option>' +
-            '<option>Tomorrow morning</option>' +
-          '</select></div>' +
+        '<div class="field"><label>When</label>' +
+          '<input type="hidden" name="when" value="' + esc(whens[0]) + '">' +
+          '<div class="chips">' + whens.map(function (w, i) {
+            return '<button type="button" class="chip' + (i === 0 ? ' is-active' : '') + '" data-when="' + esc(w) + '">' + esc(w) + '</button>';
+          }).join('') + '</div></div>' +
         '<button class="btn btn--primary btn--xl"' + (phoneSet ? '' : ' disabled') + '>Send request on WhatsApp</button>' +
       '</form>' +
       (phoneSet
-        ? '<p class="muted booking__note">This opens WhatsApp with your request. The shop replies to confirm the slot.</p>'
+        ? '<p class="muted booking__note">This opens WhatsApp with your request. The shop replies to confirm the slot \u2014 nothing is booked until they do.</p>'
         : '<p class="muted booking__note">The shop has not added a WhatsApp number yet, so requests cannot be sent.</p>') +
       '<a class="booking__back" href="#/queue">Shop staff: open the console</a>' +
     '</div>';
@@ -861,7 +991,58 @@
     else if (route.name === 'book') view.innerHTML = viewBook();
     else view.innerHTML = viewQueue();
 
+    animateCounts();
     tick();
+  }
+
+  /** Numbers roll up to their value once per paint. */
+  function animateCounts() {
+    if (typeof requestAnimationFrame !== 'function') return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    $$('[data-count]').forEach(function (el) {
+      var target = Number(el.getAttribute('data-count')) || 0;
+      if (!target) return;
+      var kind = el.getAttribute('data-kind') || 'int';
+      var started = null;
+      var duration = 650;
+
+      function frame(ts) {
+        if (started === null) started = ts;
+        var p = Math.min(1, (ts - started) / duration);
+        var eased = 1 - Math.pow(1 - p, 3);
+        var value = target * eased;
+        el.textContent = kind === 'money' ? money(Math.round(value)) : kind === 'pct' ? Math.round(value) + '%' : String(Math.round(value));
+        if (p < 1) requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    });
+  }
+
+  /** A short brass-and-cream burst when a cut is banked or a client checks in. */
+  function celebrate() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    var wrap = document.createElement('div');
+    wrap.className = 'confetti';
+    var colors = ['#e0a94a', '#f6cd85', '#f7f0e4', '#7fc39a', '#c98f3f'];
+
+    for (var i = 0; i < 34; i++) {
+      var bit = document.createElement('i');
+      bit.style.left = (8 + Math.random() * 84) + '%';
+      bit.style.backgroundColor = colors[i % colors.length];
+      bit.style.setProperty('--dx', (Math.random() * 190 - 95).toFixed(0) + 'px');
+      bit.style.setProperty('--rot', (360 + Math.random() * 540).toFixed(0) + 'deg');
+      bit.style.animationDelay = (Math.random() * 0.18).toFixed(2) + 's';
+      bit.style.width = (4 + Math.random() * 5).toFixed(0) + 'px';
+      wrap.appendChild(bit);
+    }
+
+    document.body.appendChild(wrap);
+    setTimeout(function () {
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    }, 1900);
   }
 
   var lastDay = L.dayKey(Date.now());
@@ -880,6 +1061,25 @@
       bar.style.width = Math.min(100, (elapsed / duration) * 100).toFixed(1) + '%';
     });
 
+    /* Live ring around each busy chair: one repaint a second, no full render. */
+    $$('[data-ring]').forEach(function (ring) {
+      var chairId = ring.getAttribute('data-ring');
+      var current = L.chairFor(state, chairId);
+      if (!current) return;
+      var elapsed = Math.max(0, (now - new Date(current.startedAt || current.addedAt).getTime()) / 60000);
+      var duration = L.entryDuration(state, current);
+      var pct = Math.min(100, (elapsed / duration) * 100);
+      var over = elapsed > duration;
+      var circumference = 2 * Math.PI * 34;
+      var fill = ring.querySelector('.ring__fill');
+      if (fill) fill.setAttribute('stroke-dashoffset', (circumference * (1 - pct / 100)).toFixed(2));
+      ring.classList.toggle('ring--over', over);
+      var mins = ring.querySelector('[data-ring-mins]');
+      var cap = ring.querySelector('[data-ring-cap]');
+      if (mins) mins.textContent = Math.round(elapsed) + 'm';
+      if (cap) cap.textContent = over ? 'over' : 'in chair';
+    });
+
     var today = L.dayKey(now);
     if (today !== lastDay) {
       lastDay = today;
@@ -887,14 +1087,92 @@
     }
   }
 
+  /* ---------------- drag to reorder the queue ---------------- */
+
+  var dragEntryId = null;
+
+  /** Drop `id` onto `targetId`: same chair reorders, another chair transfers. */
+  function reorderEntry(id, targetId) {
+    var entry = entryById(id);
+    var target = entryById(targetId);
+    if (!entry || !target || entry.id === target.id) return;
+    if (entry.status !== 'waiting' || target.status !== 'waiting') return;
+
+    var fromChair = entry.chairId;
+    var list = L.waitingIn(state, target.chairId).filter(function (q) { return q.id !== entry.id; });
+    var at = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].id === target.id) at = i;
+    if (at < 0) return;
+
+    entry.chairId = target.chairId;
+    list.splice(at, 0, entry);
+    list.forEach(function (q, index) { q.order = index; });
+
+    if (fromChair !== target.chairId) {
+      L.waitingIn(state, fromChair).forEach(function (q, index) { q.order = index; });
+    }
+
+    save();
+    render();
+    toast(entry.chairId === fromChair
+      ? 'Queue reordered.'
+      : L.entryLabel(state, entry) + ' moved to ' + L.chairName(state, entry.chairId) + '.');
+  }
+
+  document.addEventListener('dragstart', function (event) {
+    var item = event.target.closest('[data-queue-id]');
+    if (!item) return;
+    dragEntryId = item.getAttribute('data-queue-id');
+    item.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try { event.dataTransfer.setData('text/plain', dragEntryId); } catch (e) { /* older Safari */ }
+    }
+  });
+
+  document.addEventListener('dragend', function () {
+    dragEntryId = null;
+    $$('.queue__item').forEach(function (item) { item.classList.remove('is-dragging', 'is-dropzone'); });
+  });
+
+  document.addEventListener('dragover', function (event) {
+    if (!dragEntryId) return;
+    var item = event.target.closest('[data-queue-id]');
+    if (!item) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    $$('.queue__item.is-dropzone').forEach(function (el) { if (el !== item) el.classList.remove('is-dropzone'); });
+    item.classList.add('is-dropzone');
+  });
+
+  document.addEventListener('drop', function (event) {
+    var item = event.target.closest('[data-queue-id]');
+    if (!item || !dragEntryId) return;
+    event.preventDefault();
+    var moving = dragEntryId;
+    dragEntryId = null;
+    item.classList.remove('is-dropzone');
+    reorderEntry(moving, item.getAttribute('data-queue-id'));
+  });
+
   /* ---------------- events ---------------- */
 
   document.addEventListener('click', function (event) {
     var btn = event.target.closest('[data-action]');
     var tipBtn = event.target.closest('[data-tip]');
-    if (!btn && !tipBtn) return;
+    var whenBtn = event.target.closest('[data-when]');
+    if (!btn && !tipBtn && !whenBtn) return;
     var action = btn ? btn.getAttribute('data-action') : '';
     var id = btn ? btn.getAttribute('data-id') : null;
+
+    if (whenBtn) {
+      var bookForm = whenBtn.closest('[data-form="book"]');
+      if (bookForm) {
+        bookForm.elements.when.value = whenBtn.getAttribute('data-when');
+        $$('[data-when]', bookForm).forEach(function (b) { b.classList.toggle('is-active', b === whenBtn); });
+      }
+      return;
+    }
 
     switch (action) {
       case 'sheet-close':
@@ -1076,6 +1354,7 @@
         checkinTicket = null;
         if (route.name === 'checkin') render();
       }, 20000);
+      celebrate();
       return;
     }
 
@@ -1193,6 +1472,17 @@
 
   document.addEventListener('input', function (event) {
     var target = event.target;
+
+    if (target.id === 's-price' || target.id === 's-tip') {
+      var totalEl = $('#s-total');
+      if (totalEl) {
+        var priceEl = $('#s-price');
+        var tipEl = $('#s-tip');
+        totalEl.textContent = money((Number(priceEl && priceEl.value) || 0) + (Number(tipEl && tipEl.value) || 0));
+      }
+      return;
+    }
+
     if (target.matches('[data-input="client-search"]')) {
       viewClients.query = target.value;
       var pos = target.selectionStart;
@@ -1310,7 +1600,7 @@
     booted = true;
     route = parseHash();
     render();
-    setInterval(tick, 15000);
+    setInterval(tick, 1000);
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('sw.js').catch(function () { /* offline mode is a bonus, not a requirement */ });
