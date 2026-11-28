@@ -53,6 +53,12 @@ img.is-missing { display: none !important; }
 
 html, body { height: 100%; }
 
+html { -webkit-text-size-adjust: 100%; }
+
+img, svg { max-width: 100%; }
+
+body { overflow-x: clip; }
+
 body {
   margin: 0;
   background:
@@ -581,6 +587,8 @@ select {
 /* ---------- chair cards ---------- */
 
 .chairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+
+.panel, .chair-card, .hero, .quickadd { min-width: 0; }
 
 .chair-card {
   position: relative;
@@ -1415,6 +1423,17 @@ body.bare-mode::after {
 
 /* ---------- responsive ---------- */
 
+/* Tablets: four-across quick add and two chair columns get tight before 760px. */
+@media (max-width: 960px) {
+  .quickadd__row, .quickadd__row--3 { grid-template-columns: 1fr 1fr; }
+  .quickadd__row .btn { grid-column: 1 / -1; }
+}
+
+@media (max-width: 900px) {
+  .chairs { grid-template-columns: 1fr; }
+  .hero__stats { flex-wrap: wrap; row-gap: 12px; }
+}
+
 @media (max-width: 760px) {
   .topbar { padding: 10px 15px; }
 
@@ -1439,8 +1458,8 @@ body.bare-mode::after {
 
   .view { padding: 14px 14px 118px; }
 
-  .hero { min-height: 340px; border-radius: 22px; }
-  .hero__actions { top: 14px; right: 14px; }
+  .hero { min-height: 320px; border-radius: 22px; }
+  .hero__actions { top: 14px; right: 14px; left: 14px; justify-content: flex-end; flex-wrap: wrap; }
 
   .quickadd__row, .quickadd__row--3 { grid-template-columns: 1fr 1fr; }
   .quickadd__row > .quickadd__field:first-child { grid-column: 1 / -1; }

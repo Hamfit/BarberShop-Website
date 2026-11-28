@@ -2,15 +2,15 @@
  * The shop's wifi drops; the queue must not. Cache the app shell and serve it
  * from disk, refreshing in the background when the network is there.
  */
-var CACHE = 'fadesociety-v4';
+var CACHE = 'fadesociety-v5';
 var SHELL = [
   './',
   './index.html',
-  './styles.css',
-  './logic.js',
-  './store.js',
-  './app.js',
-  './vendor/qrcode.js',
+  './styles.css?v=5',
+  './logic.js?v=5',
+  './store.js?v=5',
+  './app.js?v=5',
+  './vendor/qrcode.js?v=5',
   './manifest.webmanifest',
   './icon.svg',
   './assets/hero-shop.jpg',
@@ -39,22 +39,46 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+function isAppCode(request, url) {
+  if (request.destination === 'document' || request.destination === 'style' || request.destination === 'script') return true;
+  return /\.(html|css|js)$/.test(url.pathname);
+}
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
+  var url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(request).then(function (cached) {
-      var network = fetch(request).then(function (response) {
+  /* The shell (HTML, CSS, JS) is network-first: a shop that reloads after a
+     deploy must get the new layout, never a stale one from cache. */
+  if (isAppCode(request, url)) {
+    event.respondWith(
+      fetch(request).then(function (response) {
         if (response && response.ok) {
           var copy = response.clone();
           caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
         }
         return response;
       }).catch(function () {
-        return cached || caches.match('./index.html');
+        return caches.match(request).then(function (cached) {
+          return cached || caches.match('./index.html');
+        });
+      })
+    );
+    return;
+  }
+
+  /* Photos and fonts are immutable enough for cache-first. */
+  event.respondWith(
+    caches.match(request).then(function (cached) {
+      return cached || fetch(request).then(function (response) {
+        if (response && response.ok) {
+          var copy = response.clone();
+          caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
+        }
+        return response;
       });
-      return cached || network;
     })
   );
 });
