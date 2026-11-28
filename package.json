@@ -1,0 +1,14 @@
+{
+  "name": "chairside",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Chair console for a barbershop: per-chair walk-in queue, client cut blueprints, day ledger, customer display, QR check-in.",
+  "homepage": "https://github.com/Hamfit/BarberShop-Website",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hamfit/BarberShop-Website.git"
+  },
+  "engines": {
+    "node": "26.x"
+  }
+}

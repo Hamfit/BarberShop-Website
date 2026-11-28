@@ -60,6 +60,21 @@ Home Screen". Once loaded it runs with the wifi off.
 
 The original 2024 marketing page is preserved untouched in `legacy/`.
 
+## Deploying on Vercel
+
+This is a static site: nothing is compiled, so the deployment only has to serve
+the repo root.
+
+- `vercel.json` pins the framework to "Other", serves `.` as the output
+directory and sets cache headers (the service worker and app scripts must
+revalidate; icons and the QR encoder can be cached).
+- `package.json` exists for one reason: `engines.node` of `26.x`. Vercel
+disabled Node.js 20 on 1 October 2026, and an `engines` field overrides a stale
+Node version in Project Settings on the next deployment. No app code runs on
+Node.
+
+There is no build command in `package.json`, so Vercel skips the build step.
+
 ## Data
 
 All data lives in this browser's `localStorage` on this device — nothing is sent
