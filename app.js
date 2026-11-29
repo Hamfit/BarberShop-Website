@@ -110,6 +110,79 @@
     return svc ? svc.name : 'Service';
   }
 
+  /* ---------------- directory helpers ---------------- */
+
+  var SERVICE_IMAGES = (S && S.SERVICE_IMAGES) || [];
+  var VENDOR_COVERS = (S && S.VENDOR_COVERS) || [];
+  var PIN_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+
+  function serviceImage(svc) {
+    return (svc && svc.image) || 'assets/services/haircut.jpg';
+  }
+
+  function validServiceImage(src) {
+    for (var i = 0; i < SERVICE_IMAGES.length; i++) {
+      if (SERVICE_IMAGES[i].src === src) return true;
+    }
+    return false;
+  }
+
+  /** The current shop, in the same shape as a directory listing. */
+  function ownVendor() {
+    var profile = state.vendor || {};
+    return {
+      id: 'self',
+      name: state.settings.shopName,
+      area: profile.area || '',
+      address: profile.address || '',
+      about: profile.about || '',
+      cover: profile.cover || 'assets/hero-shop.jpg',
+      phone: state.settings.phone || '',
+      published: !!profile.published,
+      own: true,
+      services: state.services
+    };
+  }
+
+  function vendorById(id) {
+    if (!id || id === 'self') return ownVendor();
+    for (var i = 0; i < state.vendors.length; i++) {
+      if (state.vendors[i].id === id) return state.vendors[i];
+    }
+    return null;
+  }
+
+  /** Published listings: the shop itself first, then other salons. */
+  function marketplaceVendors() {
+    var list = [];
+    if (state.vendor && state.vendor.published) list.push(ownVendor());
+    for (var i = 0; i < state.vendors.length; i++) {
+      if (state.vendors[i].published) list.push(state.vendors[i]);
+    }
+    return list;
+  }
+
+  function startingPrice(services) {
+    var low = null;
+    for (var i = 0; i < services.length; i++) {
+      var price = Number(services[i].price) || 0;
+      if (low === null || price < low) low = price;
+    }
+    return low;
+  }
+
+  /** One service, photo first, used on both the booking page and a salon page. */
+  function serviceCard(svc) {
+    return '<article class="svc-card">' +
+      '<img class="svc-card__img" src="' + esc(serviceImage(svc)) + '" alt="" loading="lazy">' +
+      '<div class="svc-card__body">' +
+        '<span>' + esc(svc.minutes) + ' min</span>' +
+        '<strong>' + esc(svc.name) + '</strong>' +
+        '<b>' + money(svc.price) + '</b>' +
+      '</div>' +
+    '</article>';
+  }
+
   function go(hash) {
     if (location.hash === hash) render();
     else location.hash = hash;
@@ -754,13 +827,26 @@
 
   function viewSettings() {
     var s = state.settings;
+    var v = state.vendor || {};
     var services = state.services.map(function (svc) {
       return '<li class="service-row">' +
-        '<div><strong>' + esc(svc.name) + '</strong>' +
+        '<img class="service-thumb" src="' + esc(serviceImage(svc)) + '" alt="" loading="lazy">' +
+        '<div class="service-row__main"><strong>' + esc(svc.name) + '</strong>' +
         '<span>' + svc.minutes + ' min \u00b7 ' + money(svc.price) + '</span></div>' +
         '<button class="icon" data-action="service-delete" data-id="' + esc(svc.id) + '" aria-label="Remove service">&times;</button>' +
       '</li>';
     }).join('');
+
+    var coverOptions = VENDOR_COVERS.map(function (cover) {
+      return '<option value="' + esc(cover.src) + '"' + (cover.src === v.cover ? ' selected' : '') + '>' +
+        esc(cover.label) + '</option>';
+    }).join('');
+
+    var imageOptions = '<option value="">Match to the service name</option>' + SERVICE_IMAGES.map(function (image) {
+      return '<option value="' + esc(image.src) + '">' + esc(image.label) + '</option>';
+    }).join('');
+
+    var profileUrl = appUrl() ? appUrl() + '#/salon/self' : '';
 
     var chairRows = L.chairs(state).map(function (chair) {
       var count = state.queue.filter(function (q) {
@@ -795,6 +881,30 @@
         '</section>' +
 
         '<section class="panel">' +
+          '<div class="panel__head">' +
+            '<span class="label">Public salon profile</span>' +
+            '<span class="badge' + (v.published ? ' badge--live' : '') + '">' + (v.published ? 'Listed' : 'Draft') + '</span>' +
+          '</div>' +
+          '<p class="muted pad">Customers see this in the salon directory, with your shop name, services and prices.</p>' +
+          '<form class="form-grid" data-form="vendor-save">' +
+            '<div class="field field--full"><label for="v-about">Short description</label>' +
+              '<textarea id="v-about" name="about" maxlength="280" rows="2" placeholder="What the shop is known for">' + esc(v.about || '') + '</textarea></div>' +
+            '<div class="field"><label for="v-area">Area</label>' +
+              '<input id="v-area" name="area" value="' + esc(v.area || '') + '" maxlength="60" placeholder="Lekki Phase 1, Lagos"></div>' +
+            '<div class="field"><label for="v-address">Street address</label>' +
+              '<input id="v-address" name="address" value="' + esc(v.address || '') + '" maxlength="120" placeholder="14 Admiralty Way"></div>' +
+            '<div class="field"><label for="v-cover">Cover photo</label>' +
+              '<select id="v-cover" name="cover">' + coverOptions + '</select></div>' +
+            '<label class="check field--full"><input type="checkbox" name="published"' + (v.published ? ' checked' : '') + '> List this salon in the public directory</label>' +
+            '<button class="btn btn--primary">Save profile</button>' +
+          '</form>' +
+          '<div class="profile-links">' +
+            '<a class="btn btn--small" href="#/salon/self">Preview profile</a>' +
+            (profileUrl ? '<button class="btn btn--small" data-action="copy-link" data-url="' + esc(profileUrl) + '">Copy public link</button>' : '') +
+          '</div>' +
+        '</section>' +
+
+        '<section class="panel">' +
           '<div class="panel__head"><span class="label">Stations</span><span class="muted">one line each</span></div>' +
           '<ul class="service-list">' + chairRows + '</ul>' +
           '<form class="service-add service-add--pair" data-form="chair-add">' +
@@ -810,6 +920,7 @@
             '<input name="name" placeholder="Service name" maxlength="40" required>' +
             '<input name="minutes" type="number" min="5" max="240" placeholder="min" value="30" required>' +
             '<input name="price" type="number" min="0" step="50" placeholder="price" required>' +
+            '<select name="image" aria-label="Service photo">' + imageOptions + '</select>' +
             '<button class="btn">Add</button>' +
           '</form>' +
         '</section>' +
@@ -921,6 +1032,129 @@
     '</div>';
   }
 
+  /* ---------------- views: salon directory ---------------- */
+
+  function vendorCard(v) {
+    var services = v.services || [];
+    var from = startingPrice(services);
+    var menu = services.slice(0, 3).map(function (svc) {
+      return '<li><span>' + esc(svc.name) + '</span><b>' + money(svc.price) + '</b></li>';
+    }).join('');
+
+    return '<a class="vendor-card" href="#/salon/' + esc(v.id) + '">' +
+      '<div class="vendor-card__media">' +
+        '<img src="' + esc(v.cover) + '" alt="" loading="lazy">' +
+        '<span class="vendor-card__area">' + PIN_ICON + esc(v.area || 'Location not added') + '</span>' +
+      '</div>' +
+      '<div class="vendor-card__body">' +
+        '<div class="vendor-card__title">' +
+          '<h2>' + esc(v.name) + '</h2>' +
+          (v.own ? '<span class="badge badge--live">Your salon</span>' : v.sample ? '<span class="badge">Sample</span>' : '') +
+        '</div>' +
+        (v.address ? '<p class="vendor-card__address">' + esc(v.address) + '</p>' : '') +
+        (menu
+          ? '<ul class="vendor-card__services">' + menu + '</ul>'
+          : '<p class="muted">Menu not added yet.</p>') +
+        '<div class="vendor-card__foot">' +
+          '<span>' + services.length + ' ' + L.plural(services.length, 'service') + '</span>' +
+          (from === null ? '' : '<span>from ' + money(from) + '</span>') +
+        '</div>' +
+      '</div>' +
+    '</a>';
+  }
+
+  function viewSalons() {
+    var vendors = marketplaceVendors();
+    var hasSamples = state.vendors.some(function (v) { return v.sample; });
+    var draftNote = state.vendor && state.vendor.published ? '' :
+      '<a class="market-strip" href="#/settings">' +
+        '<span><strong>Own a barbershop?</strong> Publish a public profile with your area, address and menu.</span>' +
+        '<span class="market-strip__go">Set it up &rarr;</span>' +
+      '</a>';
+
+    return '<div class="stack market">' +
+      '<section class="market-hero">' +
+        '<p class="label">The salon directory</p>' +
+        '<h1>Find your next cut.</h1>' +
+        '<p class="muted">Barbershops on the platform \u2014 see where they are, what they cut and what it costs before you go.</p>' +
+        (vendors.length
+          ? '<p class="market-count">' + vendors.length + ' ' + L.plural(vendors.length, 'salon') + ' listed</p>'
+          : '') +
+      '</section>' +
+      draftNote +
+      (vendors.length
+        ? '<div class="vendor-grid">' + vendors.map(vendorCard).join('') + '</div>'
+        : '<section class="panel empty"><p class="empty__title">No salons listed yet</p>' +
+          '<p class="muted">Publish your salon profile from Shop and it will appear here.</p>' +
+          '<a class="btn" href="#/settings">Open Shop settings</a></section>') +
+      ((vendors.length && hasSamples)
+        ? '<p class="market-note">Sample listings show how the directory works. Publish your own salon from Shop to join the directory.</p>'
+        : '') +
+    '</div>';
+  }
+
+  function viewSalon(id) {
+    var v = vendorById(id);
+    if (!v || (!v.published && !v.own)) {
+      return '<div class="stack"><section class="panel empty">' +
+        '<p class="empty__title">That salon is not listed</p>' +
+        '<p class="muted">It may have been removed or set back to a draft.</p>' +
+        '<a class="btn" href="#/salons">Browse the directory</a>' +
+      '</section></div>';
+    }
+
+    var services = v.services || [];
+    var from = startingPrice(services);
+    var facts = '';
+    if (v.area) facts += '<div><span class="label">Neighbourhood</span><strong>' + esc(v.area) + '</strong></div>';
+    if (v.address) facts += '<div><span class="label">Address</span><strong>' + esc(v.address) + '</strong></div>';
+    facts += '<div><span class="label">Contact</span><strong>' + (v.phone ? esc(v.phone) : 'Not added yet') + '</strong></div>';
+    if (v.own) {
+      facts += '<div><span class="label">Open hours</span><strong>' +
+        (Number(state.settings.openHours) || 8) + ' hours a day</strong></div>';
+    }
+
+    return '<div class="stack">' +
+      '<section class="salon-hero">' +
+        '<img class="salon-hero__img" src="' + esc(v.cover) + '" alt="" fetchpriority="high">' +
+        '<div class="salon-hero__body">' +
+          '<a class="back salon-hero__back" href="#/salons">&larr; All salons</a>' +
+          '<p class="label">' + esc(v.area || 'Location not added') + '</p>' +
+          '<h1 class="salon-hero__name">' + esc(v.name) + '</h1>' +
+          '<p class="salon-hero__address">' + PIN_ICON + '<span>' + esc(v.address || 'Address not added') + '</span></p>' +
+          (v.own
+            ? '<span class="badge' + (v.published ? ' badge--live' : '') + '">' +
+              (v.published ? 'Listed in the directory' : 'Draft \u2014 preview only') + '</span>'
+            : v.sample ? '<span class="badge">Sample listing</span>' : '') +
+        '</div>' +
+      '</section>' +
+
+      '<section class="panel">' +
+        '<div class="panel__head"><span class="label">The salon</span>' +
+          (from === null ? '' : '<span class="muted">from ' + money(from) + '</span>') +
+        '</div>' +
+        '<p class="salon-about">' + esc(v.about || 'This salon has not added a description yet.') + '</p>' +
+        '<div class="salon-facts">' + facts + '</div>' +
+      '</section>' +
+
+      '<section class="panel">' +
+        '<div class="panel__head"><span class="label">Services &amp; prices</span>' +
+          '<span class="muted">' + services.length + ' ' + L.plural(services.length, 'service') + '</span></div>' +
+        (services.length
+          ? '<div class="svc-cards">' + services.map(serviceCard).join('') + '</div>'
+          : '<p class="muted pad">No services on the menu yet.</p>') +
+      '</section>' +
+
+      '<div class="salon-actions">' +
+        (v.own
+          ? '<a class="btn btn--primary" href="#/book">Request a cut</a>' +
+            '<a class="btn" href="#/settings">Edit salon profile</a>'
+          : '<a class="btn" href="#/salons">Back to the directory</a>') +
+      '</div>' +
+      (v.sample ? '<p class="market-note">Sample listing for the directory demo. Booking is not connected for this salon.</p>' : '') +
+    '</div>';
+  }
+
   /* ---------------- views: booking page ---------------- */
 
   function viewBook() {
@@ -938,11 +1172,7 @@
         '</div>' +
       '</section>' +
 
-      '<div class="svc-cards">' + state.services.map(function (svc) {
-        return '<div class="svc-card"><span>' + svc.minutes + ' min</span>' +
-          '<strong>' + esc(svc.name) + '</strong>' +
-          '<b>' + money(svc.price) + '</b></div>';
-      }).join('') + '</div>' +
+      '<div class="svc-cards">' + state.services.map(serviceCard).join('') + '</div>' +
 
       '<form class="booking__form" data-form="book">' +
         '<div class="field"><label for="bk-name">Your name</label>' +
@@ -961,7 +1191,10 @@
       (phoneSet
         ? '<p class="muted booking__note">This opens WhatsApp with your request. The shop replies to confirm the slot \u2014 nothing is booked until they do.</p>'
         : '<p class="muted booking__note">The shop has not added a WhatsApp number yet, so requests cannot be sent.</p>') +
-      '<a class="booking__back" href="#/queue">Shop staff: open the console</a>' +
+      '<div class="booking__links">' +
+        '<a class="booking__back" href="#/salons">Browse other salons</a>' +
+        '<a class="booking__back" href="#/queue">Shop staff: open the console</a>' +
+      '</div>' +
     '</div>';
   }
 
@@ -969,8 +1202,9 @@
 
   function render() {
     var view = $('#view');
+    var navName = route.name === 'salon' ? 'salons' : route.name;
     $$('[data-nav]').forEach(function (link) {
-      link.classList.toggle('is-active', link.getAttribute('data-nav') === route.name);
+      link.classList.toggle('is-active', link.getAttribute('data-nav') === navName);
     });
 
     var isDisplay = route.name === 'display';
@@ -980,13 +1214,22 @@
     document.body.classList.toggle('bare-mode', isBare);
     $('#topbar').hidden = isBare;
     $('#shop-name').textContent = state.settings.shopName;
-    document.title = state.settings.shopName;
+
+    var title = state.settings.shopName;
+    if (route.name === 'salons') title = 'Salons \u00b7 ' + title;
+    else if (route.name === 'salon') {
+      var listing = vendorById(route.id);
+      if (listing) title = listing.name;
+    }
+    document.title = title;
 
     if (route.name === 'queue') view.innerHTML = viewQueue();
     else if (route.name === 'clients' && route.id) view.innerHTML = viewClient(route.id);
     else if (route.name === 'clients') view.innerHTML = viewClients();
     else if (route.name === 'ledger') view.innerHTML = viewLedger();
     else if (route.name === 'settings') view.innerHTML = viewSettings();
+    else if (route.name === 'salons') view.innerHTML = viewSalons();
+    else if (route.name === 'salon') view.innerHTML = viewSalon(route.id);
     else if (route.name === 'display') view.innerHTML = viewDisplay();
     else if (route.name === 'checkin') view.innerHTML = viewCheckin();
     else if (route.name === 'book') view.innerHTML = viewBook();
@@ -1440,6 +1683,28 @@
       return;
     }
 
+    if (kind === 'vendor-save') {
+      var area = L.cleanText(data.get('area'), 60);
+      var published = data.get('published') === 'on';
+      if (published && !area) {
+        toast('Add an area before publishing your salon.');
+        return;
+      }
+      var cover = data.get('cover');
+      var coverOk = VENDOR_COVERS.some(function (c) { return c.src === cover; });
+      state.vendor = {
+        published: published,
+        area: area,
+        address: L.cleanText(data.get('address'), 120),
+        about: L.cleanText(data.get('about'), 280),
+        cover: coverOk ? cover : state.vendor.cover
+      };
+      save();
+      render();
+      toast(published ? 'Salon profile published.' : 'Salon profile saved as a draft.');
+      return;
+    }
+
     if (kind === 'settings-save') {
       state.settings.shopName = L.cleanText(data.get('shopName'), 60) || state.settings.shopName;
       state.settings.barberName = L.cleanText(data.get('barberName'), 40);
@@ -1465,11 +1730,14 @@
     if (kind === 'service-add') {
       var serviceNameValue = L.cleanText(data.get('name'), 40);
       if (!serviceNameValue) return;
+      var serviceImageValue = data.get('image');
+      if (!validServiceImage(serviceImageValue)) serviceImageValue = S.imageForService(serviceNameValue);
       state.services.push({
         id: L.uid('svc'),
         name: serviceNameValue,
         minutes: Math.max(5, Math.min(240, Number(data.get('minutes')) || 30)),
-        price: L.positiveNumber(data.get('price'), 0)
+        price: L.positiveNumber(data.get('price'), 0),
+        image: serviceImageValue
       });
       save();
       render();

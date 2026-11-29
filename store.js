@@ -25,14 +25,61 @@
     }
   }
 
+  /* Service photography. A service stores the image path, so a shop can pick
+     the closest illustration when it adds its own service. */
+  var SERVICE_IMAGES = [
+    { src: 'assets/services/skin-fade.jpg', label: 'Skin fade' },
+    { src: 'assets/services/haircut.jpg', label: 'Scissor cut' },
+    { src: 'assets/services/youth-cut.jpg', label: 'Youth cut' },
+    { src: 'assets/services/beard-trim.jpg', label: 'Beard trim' },
+    { src: 'assets/services/edge-up.jpg', label: 'Edge up' },
+    { src: 'assets/services/hot-towel-shave.jpg', label: 'Hot towel shave' }
+  ];
+
+  var VENDOR_COVERS = [
+    { src: 'assets/hero-shop.jpg', label: 'The shop floor' },
+    { src: 'assets/tools.jpg', label: 'Tools of the trade' },
+    { src: 'assets/barber-tunde.jpg', label: 'Barber portrait' },
+    { src: 'assets/barber-segun.jpg', label: 'Second chair' }
+  ];
+
+  function isServiceImage(src) {
+    for (var i = 0; i < SERVICE_IMAGES.length; i++) {
+      if (SERVICE_IMAGES[i].src === src) return true;
+    }
+    return false;
+  }
+
+  function allowedCover(src) {
+    for (var i = 0; i < VENDOR_COVERS.length; i++) {
+      if (VENDOR_COVERS[i].src === src) return true;
+    }
+    return false;
+  }
+
+  /** Best illustration for a service the shop typed in itself. */
+  function imageForService(name) {
+    var n = String(name || '').toLowerCase();
+    if (/beard|moustache|mustache|goatee/.test(n)) return 'assets/services/beard-trim.jpg';
+    if (/shave|razor|towel/.test(n)) return 'assets/services/hot-towel-shave.jpg';
+    if (/edge|line ?up|shape|outline/.test(n)) return 'assets/services/edge-up.jpg';
+    if (/kid|youth|child|teen|son|daughter/.test(n)) return 'assets/services/youth-cut.jpg';
+    if (/fade|taper|skin/.test(n)) return 'assets/services/skin-fade.jpg';
+    return 'assets/services/haircut.jpg';
+  }
+
+  function text(value, max) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max || 80);
+  }
+
   function defaultServices() {
     return [
-      { id: 'svc_skin_fade', name: 'Skin fade', minutes: 45, price: 3500 },
-      { id: 'svc_adult', name: 'Adult haircut', minutes: 35, price: 2500 },
-      { id: 'svc_youth', name: 'Youth cut', minutes: 25, price: 1500 },
-      { id: 'svc_beard', name: 'Beard trim', minutes: 15, price: 1000 },
-      { id: 'svc_edge', name: 'Edge up', minutes: 10, price: 700 },
-      { id: 'svc_shave', name: 'Hot towel shave', minutes: 30, price: 2500 }
+      { id: 'svc_skin_fade', name: 'Skin fade', minutes: 45, price: 3500, image: 'assets/services/skin-fade.jpg' },
+      { id: 'svc_adult', name: 'Adult haircut', minutes: 35, price: 2500, image: 'assets/services/haircut.jpg' },
+      { id: 'svc_youth', name: 'Youth cut', minutes: 25, price: 1500, image: 'assets/services/youth-cut.jpg' },
+      { id: 'svc_beard', name: 'Beard trim', minutes: 15, price: 1000, image: 'assets/services/beard-trim.jpg' },
+      { id: 'svc_edge', name: 'Edge up', minutes: 10, price: 700, image: 'assets/services/edge-up.jpg' },
+      { id: 'svc_shave', name: 'Hot towel shave', minutes: 30, price: 2500, image: 'assets/services/hot-towel-shave.jpg' }
     ];
   }
 
@@ -40,9 +87,69 @@
     return [{ id: 'chair_1', name: 'Station 1' }];
   }
 
+  /**
+   * Sample listings so the public directory reads as a platform on first run.
+   * They are flagged, never bookable, and reset with the rest of the data.
+   */
+  function sampleVendors() {
+    return [
+      {
+        id: 'vnd_cutting_room',
+        name: 'The Cutting Room',
+        area: 'Lekki Phase 1, Lagos',
+        address: '14 Admiralty Way, Lekki Phase 1',
+        about: 'A six-chair room known for sharp fades, unhurried beard work and a proper hot towel finish.',
+        cover: 'assets/hero-shop.jpg',
+        phone: '',
+        published: true,
+        sample: true,
+        services: [
+          { id: 'vnd_cr_1', name: 'Signature fade', minutes: 45, price: 4500, image: 'assets/services/skin-fade.jpg' },
+          { id: 'vnd_cr_2', name: 'Beard sculpt', minutes: 20, price: 2000, image: 'assets/services/beard-trim.jpg' },
+          { id: 'vnd_cr_3', name: 'Hot towel shave', minutes: 30, price: 3000, image: 'assets/services/hot-towel-shave.jpg' },
+          { id: 'vnd_cr_4', name: 'Clean lineup', minutes: 10, price: 1000, image: 'assets/services/edge-up.jpg' }
+        ]
+      },
+      {
+        id: 'vnd_kings_co',
+        name: 'Kings & Co. Barbers',
+        area: 'Ikeja GRA, Lagos',
+        address: '28 Oduduwa Crescent, Ikeja GRA',
+        about: 'Classic cuts with a modern finish. Scissor work, skin fades and a chair for the little ones.',
+        cover: 'assets/tools.jpg',
+        phone: '',
+        published: true,
+        sample: true,
+        services: [
+          { id: 'vnd_kc_1', name: 'Executive cut', minutes: 40, price: 5000, image: 'assets/services/haircut.jpg' },
+          { id: 'vnd_kc_2', name: 'Skin fade', minutes: 45, price: 4000, image: 'assets/services/skin-fade.jpg' },
+          { id: 'vnd_kc_3', name: 'Father & son', minutes: 50, price: 6000, image: 'assets/services/youth-cut.jpg' },
+          { id: 'vnd_kc_4', name: 'Line up', minutes: 10, price: 1000, image: 'assets/services/edge-up.jpg' }
+        ]
+      },
+      {
+        id: 'vnd_sharp_cuts',
+        name: 'Sharp Cuts Barber Lounge',
+        area: 'Yaba, Lagos',
+        address: '7 Herbert Macaulay Way, Yaba',
+        about: 'Walk-ins welcome all day. Quick, clean cuts and beard trims without the wait.',
+        cover: 'assets/barber-tunde.jpg',
+        phone: '',
+        published: true,
+        sample: true,
+        services: [
+          { id: 'vnd_sc_1', name: 'Adult haircut', minutes: 35, price: 2500, image: 'assets/services/haircut.jpg' },
+          { id: 'vnd_sc_2', name: 'Youth cut', minutes: 25, price: 1800, image: 'assets/services/youth-cut.jpg' },
+          { id: 'vnd_sc_3', name: 'Beard trim', minutes: 15, price: 1200, image: 'assets/services/beard-trim.jpg' },
+          { id: 'vnd_sc_4', name: 'Edge up', minutes: 10, price: 800, image: 'assets/services/edge-up.jpg' }
+        ]
+      }
+    ];
+  }
+
   function defaultState() {
     return {
-      version: 2,
+      version: 3,
       settings: {
         shopName: 'Fade Society',
         barberName: '',
@@ -54,7 +161,42 @@
       services: defaultServices(),
       clients: [],
       queue: [],
-      visits: []
+      visits: [],
+      vendor: {
+        published: false,
+        area: '',
+        address: '',
+        about: '',
+        cover: VENDOR_COVERS[0].src
+      },
+      vendors: sampleVendors()
+    };
+  }
+
+  function normaliseVendor(v, index) {
+    v = v || {};
+    var services = Array.isArray(v.services) ? v.services : [];
+    return {
+      id: v.id || 'vnd_' + index,
+      name: text(v.name, 60) || 'Barbershop',
+      area: text(v.area, 60),
+      address: text(v.address, 120),
+      about: text(v.about, 280),
+      cover: allowedCover(v.cover) ? v.cover : VENDOR_COVERS[0].src,
+      phone: text(v.phone, 20).replace(/[^\d+]/g, ''),
+      published: v.published !== false,
+      sample: !!v.sample,
+      services: services.map(function (s, i) {
+        s = s || {};
+        var name = text(s.name, 40) || 'Service';
+        return {
+          id: s.id || 'vs_' + index + '_' + i,
+          name: name,
+          minutes: Math.max(5, Math.min(240, Number(s.minutes) || 30)),
+          price: Math.max(0, Number(s.price) || 0),
+          image: isServiceImage(s.image) ? s.image : imageForService(name)
+        };
+      })
     };
   }
 
@@ -64,7 +206,7 @@
     if (!state || typeof state !== 'object') return base;
 
     var out = {
-      version: 2,
+      version: 3,
       settings: Object.assign({}, base.settings, state.settings || {}),
       chairs: [],
       services: [],
@@ -91,13 +233,28 @@
 
     var rawServices = Array.isArray(state.services) && state.services.length ? state.services : base.services;
     out.services = rawServices.map(function (s, i) {
+      var name = String(s.name || 'Service');
       return {
         id: s.id || 'svc_' + i,
-        name: String(s.name || 'Service'),
+        name: name,
         minutes: Math.max(1, Number(s.minutes) || 30),
-        price: Math.max(0, Number(s.price) || 0)
+        price: Math.max(0, Number(s.price) || 0),
+        image: isServiceImage(s.image) ? s.image : imageForService(name)
       };
     });
+
+    /* The shop's own public listing. It stays a draft until the owner
+       publishes it from Shop settings. */
+    var rawVendor = state.vendor || {};
+    out.vendor = {
+      published: !!rawVendor.published,
+      area: text(rawVendor.area, 60),
+      address: text(rawVendor.address, 120),
+      about: text(rawVendor.about, 280),
+      cover: allowedCover(rawVendor.cover) ? rawVendor.cover : VENDOR_COVERS[0].src
+    };
+
+    out.vendors = (Array.isArray(state.vendors) ? state.vendors : base.vendors).map(normaliseVendor);
 
     out.queue = out.queue.map(function (q, i) {
       var chairId = chairIds.indexOf(q.chairId) > -1 ? q.chairId : fallbackChair;
@@ -184,6 +341,13 @@
 
     state.settings.barberName = 'Tunde';
     state.settings.phone = '2348031234567';
+    state.vendor = {
+      published: true,
+      area: 'Yaba, Lagos',
+      address: '7 Herbert Macaulay Way, Yaba',
+      about: 'Two chairs, walk-ins all day, and a proper hot towel finish. Come as you are.',
+      cover: 'assets/hero-shop.jpg'
+    };
     state.chairs = [
       { id: 'chair_1', name: 'Tunde' },
       { id: 'chair_2', name: 'Segun' }
@@ -234,6 +398,11 @@
 
   var api = {
     KEY: KEY,
+    SERVICE_IMAGES: SERVICE_IMAGES,
+    VENDOR_COVERS: VENDOR_COVERS,
+    imageForService: imageForService,
+    isServiceImage: isServiceImage,
+    sampleVendors: sampleVendors,
     load: load,
     save: save,
     clear: clear,

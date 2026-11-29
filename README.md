@@ -36,6 +36,22 @@ each chair and who is up next, at door-readable size, updating live.
 - Both QR codes are generated in **Shop → Share & QR**, offline, from a vendored
   MIT encoder. No QR service, no network.
 
+**6. A salon directory for customers.** `#/salons` lists every published salon
+with its cover photo, area and street address, plus its first three services
+and prices. `#/salon/<id>` is the salon's public page: the full menu with a
+photo and price for every service, where the shop is, and how to reach it.
+
+A vendor creates its listing in **Shop → Public salon profile**: a description,
+area, street address, cover photo and the services already on its menu. It
+stays a draft until the owner ticks **List this salon in the public directory**,
+and can be previewed before then. The directory starts with three sample
+listings so the customer view is understandable immediately; they are labelled
+**Sample** and are part of the first-run data.
+
+Service photography lives in `assets/services/` and appears on every service
+card. A new service can pick a photo, or leave it on **Match to the service
+name** and the closest illustration is chosen from its name.
+
 ### Why booking hands off to WhatsApp
 
 This app stores everything on the device it runs on. A stranger's phone cannot
@@ -78,9 +94,9 @@ There is no build command in `package.json`, so Vercel skips the build step.
 ## Look and feel
 
 Photography-led rather than a form on a grey page: a full-bleed shop hero, a
-portrait per barber, and the tools of the trade on the booking page. Fraunces and
-Inter are self-hosted in `assets/fonts/` (SIL Open Font License), so there is
-still no network request at runtime.
+portrait per barber, a photo per service, and the tools of the trade on the
+booking page. Fraunces and Inter are self-hosted in `assets/fonts/` (SIL Open
+Font License), so there is still no network request at runtime.
 
 The console is built for one thumb while the other hand is busy:
 
@@ -123,7 +139,7 @@ anywhere. Clearing browser data deletes the shop's records, so:
 | `store.js` | The only module that touches persistence; repairs bad data on load |
 | `app.js` | Shell: hash routing, views, event delegation |
 | `styles.css` | Design system: charcoal, brass, photography, motion |
-| `assets/` | Generated photography and self-hosted fonts |
+| `assets/` | Generated photography (shop, barbers, `services/`) and self-hosted fonts |
 | `vendor/qrcode.js` | MIT QR encoder (Kazuhiko Arase), unmodified |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline shell and install |
 | `legacy/` | The original 2024 page and its styles |
@@ -136,3 +152,10 @@ access, so the arithmetic money depends on can be tested on its own.
 Single device, no sync, no SMS reminders, no card processing — deliberately.
 Those need a server and accounts. Two chairs on one tablet are supported; two
 barbers on two phones are not, because they would each hold a separate queue.
+
+The directory is local for the same reason. A vendor publishes its profile on
+this device, and a customer opening the app here sees the listings stored on
+this device — not listings from other shops' phones. Real multi-vendor
+discovery needs the shared backend in `supabase/`; the profile fields
+(name, description, area, address, cover, menu and prices) are the shape to
+store there.

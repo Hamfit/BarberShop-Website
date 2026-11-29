@@ -2,21 +2,27 @@
  * The shop's wifi drops; the queue must not. Cache the app shell and serve it
  * from disk, refreshing in the background when the network is there.
  */
-var CACHE = 'fadesociety-v5';
+var CACHE = 'fadesociety-v6';
 var SHELL = [
   './',
   './index.html',
-  './styles.css?v=5',
-  './logic.js?v=5',
-  './store.js?v=5',
-  './app.js?v=5',
-  './vendor/qrcode.js?v=5',
+  './styles.css?v=6',
+  './logic.js?v=6',
+  './store.js?v=6',
+  './app.js?v=6',
+  './vendor/qrcode.js?v=6',
   './manifest.webmanifest',
   './icon.svg',
   './assets/hero-shop.jpg',
   './assets/tools.jpg',
   './assets/barber-tunde.jpg',
   './assets/barber-segun.jpg',
+  './assets/services/skin-fade.jpg',
+  './assets/services/haircut.jpg',
+  './assets/services/youth-cut.jpg',
+  './assets/services/beard-trim.jpg',
+  './assets/services/edge-up.jpg',
+  './assets/services/hot-towel-shave.jpg',
   './assets/fonts/Fraunces.woff2',
   './assets/fonts/Inter.woff2'
 ];
