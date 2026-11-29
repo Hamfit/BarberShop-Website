@@ -98,6 +98,14 @@ The console is built for one thumb while the other hand is busy:
 Images were generated for this project. They live in `assets/` and are part of
 the service-worker shell, so the shop still looks right with the wifi off.
 
+## From one shop to a platform
+
+This build is deliberately single-shop: everything lives in one browser. Many
+salons with accounts, staff devices and public pages need a backend, and
+`supabase/` holds that schema (salons, membership, row-level security,
+realtime). See `supabase/README.md` for the two-minute setup and what gets
+wired to it.
+
 ## Data
 
 All data lives in this browser's `localStorage` on this device — nothing is sent

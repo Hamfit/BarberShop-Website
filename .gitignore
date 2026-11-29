@@ -1,0 +1,7 @@
+# Local Supabase keys (config.example.js is the template)
+config.js
+
+# Verification harnesses
+.smoke/
+node_modules/
+package-lock.json
